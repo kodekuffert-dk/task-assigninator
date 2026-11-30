@@ -41,6 +41,13 @@ def load_task_filenames(tasks_dir):
 
 
 def generate_assignments(student_count, task_files):
+    if student_count < 0:
+        raise ValueError("Student count cannot be negative")
+    if student_count == 0:
+        return []
+    if not task_files:
+        raise ValueError("At least one task is required for a positive student count")
+
     rng = secrets.SystemRandom()
     assignments = []
 
@@ -203,6 +210,15 @@ def build_student_assignments(student_rows, assigned_tasks):
     return student_assignments
 
 
+def _validate_unique_student_number(student_row, seen_student_hashes, operation):
+    student_hash = student_row["student_number_sha256"]
+    if student_hash in seen_student_hashes:
+        raise ValueError(
+            f"Duplicate student number in {operation} input: {student_row['student_number']}"
+        )
+    seen_student_hashes.add(student_hash)
+
+
 def write_assignments_html(output_path, title, student_rows, assigned_tasks):
     html_lines = [
         "<!doctype html>",
@@ -327,6 +343,11 @@ def assign_tasks(input_filename, tasks_dir):
     audit_path = tasks_path / ASSIGN_OUTPUT_AUDIT
 
     student_rows = load_students_from_csv(input_csv_path)
+    seen_student_hashes = set()
+    for student_row in student_rows:
+        _validate_unique_student_number(student_row, seen_student_hashes, "assignment")
+
+    get_audit_hmac_key()
     assignments = generate_assignments(len(student_rows), task_files)
     write_assignments_html(output_path, "Tildelte eksamensopgaver", student_rows, assignments)
     student_assignments = build_student_assignments(student_rows, assignments)
@@ -381,9 +402,7 @@ def reassign_tasks(input_filename, tasks_dir, source_audit_filename):
     seen_student_hashes = set()
     for student_row in student_rows:
         student_hash = student_row["student_number_sha256"]
-        if student_hash in seen_student_hashes:
-            raise ValueError(f"Duplicate student number in reassign input: {student_row['student_number']}")
-        seen_student_hashes.add(student_hash)
+        _validate_unique_student_number(student_row, seen_student_hashes, "reassign")
         if student_hash not in previous_assignments_by_hash:
             raise ValueError(
                 f"Student {student_row['student_name'] or student_row['student_number']} was not found in the original audit file"

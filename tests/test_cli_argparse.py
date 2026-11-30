@@ -157,6 +157,34 @@ def test_named_option_assignment_succeeds_and_uses_stdout(tmp_path):
     assert (tasks_dir / "assigned_tasks_audit.json").is_file()
 
 
+def test_cli_rejects_duplicate_student_identifiers_as_operational_error(tmp_path):
+    students_csv = tmp_path / "students.csv"
+    students_csv.write_text(
+        "student_number;name\n11;Synthetic One\n11;Synthetic Two\n",
+        encoding="utf-8",
+    )
+    tasks_dir = tmp_path / "tasks"
+    tasks_dir.mkdir()
+    (tasks_dir / "one.md").write_text("Synthetic task one\n", encoding="utf-8")
+    (tasks_dir / "two.md").write_text("Synthetic task two\n", encoding="utf-8")
+
+    result = run_cli(
+        tmp_path,
+        "assign",
+        "--students",
+        students_csv,
+        "--tasks",
+        tasks_dir,
+    )
+
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert "Duplicate student number" in result.stderr
+    assert not (tasks_dir / "assigned_tasks.html").exists()
+    assert not (tasks_dir / "assigned_tasks_audit.json").exists()
+    assert not (tasks_dir / "assigned_tasks_audit.sig").exists()
+
+
 def test_named_option_reassignment_succeeds(tmp_path):
     students_csv, tasks_dir = write_synthetic_inputs(tmp_path)
     assigned = run_cli(tmp_path, students_csv, tasks_dir)

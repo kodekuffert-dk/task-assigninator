@@ -147,19 +147,16 @@ def test_csv_handles_unicode_cp1252_and_ragged_rows(cli_module, tmp_path):
     assert [row["student_name"] for row in ragged_rows] == ["", "Extra"]
 
 
-def test_duplicate_student_identifiers_are_accepted_for_ordinary_assignment(
+def test_duplicate_student_identifiers_are_rejected_for_ordinary_assignment(
     cli_module, tmp_path
 ):
     csv_path = write_csv(tmp_path / "duplicates.csv", [("007", "First"), ("007", "Second")])
     tasks_dir = write_tasks(tmp_path / "tasks", ["one.md", "two.md"])
 
-    _, audit_path, _, _ = cli_module.assign_tasks(csv_path, tasks_dir)
-    audit = json.loads(audit_path.read_text(encoding="utf-8-sig"))
-    assignments = audit["assignments"]
+    with pytest.raises(ValueError, match="Duplicate student number"):
+        cli_module.assign_tasks(csv_path, tasks_dir)
 
-    assert len(assignments) == 2
-    assert assignments[0]["student_number_sha256"] == assignments[1]["student_number_sha256"]
-    assert {row["student_name"] for row in assignments} == {"First", "Second"}
+    assert not (tasks_dir / cli_module.ASSIGN_OUTPUT_HTML).exists()
 
 
 def test_html_report_escapes_student_values_task_names_and_title(cli_module, tmp_path):
