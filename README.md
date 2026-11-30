@@ -20,6 +20,14 @@ For the preserved web API:
 - Flask and Gunicorn (installed from `requirements.txt`)
 - Docker (if you want to run the API in a container)
 
+## Run tests
+
+From the project root, run the characterization suite with:
+
+```sh
+python -m pytest
+```
+
 ## Expected structure
 
 Example:
@@ -27,6 +35,12 @@ Example:
 ```text
 project/
     task-assigninator.py
+    src/
+        task_assigninator/
+            __init__.py
+            __main__.py
+            cli.py
+            core.py
     students.csv
     tasks/
         task-1.md
@@ -89,6 +103,12 @@ The backward-compatible command form is also supported:
 
 ```sh
 python3 task-assigninator.py students.csv tasks
+```
+
+The source-layout package can also be invoked when `src/` is on the Python module search path:
+
+```sh
+PYTHONPATH=src python3 -m task_assigninator assign students.csv tasks
 ```
 
 ### Verify an audit
@@ -158,7 +178,7 @@ If verification reports `OK`, the audit file has not changed since it was genera
 
 ## Web API (Flask)
 
-The existing Flask REST API is in `app.py` and reuses the logic in `task-assigninator.py`.
+The existing Flask REST API is in `app.py` and reuses the business logic in `src/task_assigninator/core.py`.
 
 The API provides:
 - `POST /tasks` — upload tasks as a `.zip` file (replaces current task files)
