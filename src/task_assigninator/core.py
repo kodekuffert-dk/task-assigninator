@@ -5,6 +5,8 @@ import json
 import hashlib
 import hmac
 import os
+import shutil
+import tempfile
 from datetime import datetime, timezone
 from collections import Counter
 from pathlib import Path
@@ -14,6 +16,13 @@ ASSIGN_OUTPUT_HTML = "assigned_tasks.html"
 ASSIGN_OUTPUT_AUDIT = "assigned_tasks_audit.json"
 REASSIGN_OUTPUT_HTML = "reassigned_tasks.html"
 REASSIGN_OUTPUT_AUDIT = "reassigned_tasks_audit.json"
+
+
+class _OutputPublicationError(OSError):
+    def __init__(self, message, preserve_recovery=False):
+        self.preserve_recovery = preserve_recovery
+        super().__init__(message)
+
 
 # Reads task files from a directory and returns their filenames.
 def load_task_filenames(tasks_dir):
@@ -335,12 +344,147 @@ def write_audit_log(
     return sig_path
 
 
-def assign_tasks(input_filename, tasks_dir):
+def _prepare_output_directory(output_dir, tasks_path):
+    requested_path = tasks_path if output_dir is None else Path(output_dir)
+    output_path = Path(os.path.abspath(requested_path))
+    if output_path.is_symlink() and not output_path.is_dir():
+        raise ValueError(f"Output path is not a directory: {output_path}")
+    if output_path.exists() and not output_path.is_dir():
+        raise ValueError(f"Output path is not a directory: {output_path}")
+    try:
+        output_path.mkdir(parents=True, exist_ok=True)
+    except FileExistsError as error:
+        raise ValueError(f"Output path is not a directory: {output_path}") from error
+    return output_path
+
+
+def _validate_output_targets(output_paths, force, input_paths):
+    protected_paths = {Path(path).resolve() for path in input_paths}
+    for output_path in output_paths:
+        if output_path.is_symlink():
+            raise ValueError(f"Unsafe output target (symbolic link): {output_path}")
+        if output_path.resolve() in protected_paths:
+            raise ValueError(f"Output path collides with an input file: {output_path}")
+        if not os.path.lexists(output_path):
+            continue
+        if not output_path.is_file():
+            raise ValueError(f"Unsafe output target (not a regular file): {output_path}")
+        if not force:
+            raise ValueError(
+                f"Output artifact already exists (use --force to replace it): {output_path}"
+            )
+
+
+def _publish_output_files(staged_paths, output_paths, force, staging_dir):
+    backups = {}
+    if force:
+        for output_path in output_paths:
+            if os.path.lexists(output_path):
+                backup_path = staging_dir / f".backup-{output_path.name}"
+                shutil.copy2(output_path, backup_path)
+                backups[output_path] = backup_path
+
+    attempted = []
+    try:
+        for staged_path, output_path in zip(staged_paths, output_paths):
+            staged_stat = staged_path.stat()
+            staged_identity = (staged_stat.st_dev, staged_stat.st_ino)
+            attempted.append((output_path, staged_identity))
+            if force:
+                os.replace(staged_path, output_path)
+            else:
+                os.link(staged_path, output_path)
+    except OSError as error:
+        rollback_errors = []
+        for output_path, staged_identity in reversed(attempted):
+            try:
+                if not os.path.lexists(output_path):
+                    continue
+                current_stat = output_path.stat()
+                current_identity = (current_stat.st_dev, current_stat.st_ino)
+                if current_identity != staged_identity:
+                    continue
+                if output_path in backups:
+                    os.replace(backups[output_path], output_path)
+                else:
+                    output_path.unlink()
+            except OSError as rollback_error:
+                rollback_errors.append((output_path, rollback_error))
+
+        message = f"Could not publish output artifacts: {error}"
+        if rollback_errors:
+            details = "; ".join(
+                f"{output_path}: {rollback_error}"
+                for output_path, rollback_error in rollback_errors
+            )
+            message += (
+                "; rollback incomplete; output artifacts not restored: "
+                f"{details}; Recovery directory: {staging_dir.resolve()}"
+            )
+        raise _OutputPublicationError(
+            message, preserve_recovery=bool(rollback_errors)
+        ) from error
+
+
+def _write_and_publish_outputs(
+    output_dir,
+    output_paths,
+    input_paths,
+    force,
+    html_title,
+    student_rows,
+    assignments,
+    input_csv_path,
+    tasks_path,
+    task_files,
+    all_task_counts,
+    student_assignments,
+    mode="assign",
+    source_audit_path=None,
+    source_audit_payload=None,
+):
+    _validate_output_targets(output_paths, force, input_paths)
+
+    staging_dir = Path(
+        tempfile.mkdtemp(prefix=".task-assigninator-", dir=output_dir)
+    )
+    preserve_recovery = False
+    try:
+        staged_paths = [staging_dir / output_path.name for output_path in output_paths]
+        staged_html_path, staged_audit_path, _ = staged_paths
+
+        write_assignments_html(
+            staged_html_path, html_title, student_rows, assignments
+        )
+        write_audit_log(
+            staged_audit_path,
+            input_csv_path,
+            tasks_path,
+            staged_html_path,
+            task_files,
+            all_task_counts,
+            student_assignments,
+            mode=mode,
+            source_audit_path=source_audit_path,
+            source_audit_payload=source_audit_payload,
+        )
+        if not all(path.is_file() for path in staged_paths):
+            raise OSError("Staged output set is incomplete")
+
+        _validate_output_targets(output_paths, force, input_paths)
+        _publish_output_files(staged_paths, output_paths, force, staging_dir)
+    except _OutputPublicationError as error:
+        preserve_recovery = error.preserve_recovery
+        raise
+    finally:
+        if not preserve_recovery:
+            shutil.rmtree(staging_dir)
+
+
+def assign_tasks(input_filename, tasks_dir, output_dir=None, force=False):
     task_files = load_task_filenames(tasks_dir)
     tasks_path = Path(tasks_dir).resolve()
     input_csv_path = Path(input_filename).resolve()
-    output_path = tasks_path / ASSIGN_OUTPUT_HTML
-    audit_path = tasks_path / ASSIGN_OUTPUT_AUDIT
 
     student_rows = load_students_from_csv(input_csv_path)
     seen_student_hashes = set()
@@ -348,33 +492,45 @@ def assign_tasks(input_filename, tasks_dir):
         _validate_unique_student_number(student_row, seen_student_hashes, "assignment")
 
     get_audit_hmac_key()
+    output_directory = _prepare_output_directory(output_dir, tasks_path)
+    output_paths = [
+        output_directory / ASSIGN_OUTPUT_HTML,
+        output_directory / ASSIGN_OUTPUT_AUDIT,
+        output_directory / f"{Path(ASSIGN_OUTPUT_AUDIT).stem}.sig",
+    ]
+    input_paths = [input_csv_path, *(tasks_path / task for task in task_files)]
+
     assignments = generate_assignments(len(student_rows), task_files)
-    write_assignments_html(output_path, "Tildelte eksamensopgaver", student_rows, assignments)
     student_assignments = build_student_assignments(student_rows, assignments)
 
     assignment_counts = Counter(assignments)
     all_task_counts = {task: assignment_counts.get(task, 0) for task in sorted(task_files)}
 
-    sig_path = write_audit_log(
-        audit_path,
+    _write_and_publish_outputs(
+        output_directory,
+        output_paths,
+        input_paths,
+        force,
+        "Tildelte eksamensopgaver",
+        student_rows,
+        assignments,
         input_csv_path,
         tasks_path,
-        output_path,
         task_files,
         all_task_counts,
         student_assignments,
     )
 
-    return output_path, audit_path, sig_path, all_task_counts
+    return output_paths[0], output_paths[1], output_paths[2], all_task_counts
 
 
-def reassign_tasks(input_filename, tasks_dir, source_audit_filename):
+def reassign_tasks(
+    input_filename, tasks_dir, source_audit_filename, output_dir=None, force=False
+):
     task_files = load_task_filenames(tasks_dir)
     tasks_path = Path(tasks_dir).resolve()
     input_csv_path = Path(input_filename).resolve()
     source_audit_path = Path(source_audit_filename).resolve()
-    output_path = tasks_path / REASSIGN_OUTPUT_HTML
-    audit_path = tasks_path / REASSIGN_OUTPUT_AUDIT
 
     if not source_audit_path.exists():
         raise ValueError(f"Audit file not found: {source_audit_path}")
@@ -418,17 +574,33 @@ def reassign_tasks(input_filename, tasks_dir, source_audit_filename):
                 f"Invalid reassignment for student {student_row['student_name'] or student_row['student_number']}: got the same task as previously assigned"
             )
 
-    write_assignments_html(output_path, "Nytildelte eksamensopgaver", student_rows, assignments)
     student_assignments = build_student_assignments(student_rows, assignments)
 
     assignment_counts = Counter(assignments)
     all_task_counts = {task: assignment_counts.get(task, 0) for task in sorted(task_files)}
 
-    sig_path = write_audit_log(
-        audit_path,
+    output_directory = _prepare_output_directory(output_dir, tasks_path)
+    output_paths = [
+        output_directory / REASSIGN_OUTPUT_HTML,
+        output_directory / REASSIGN_OUTPUT_AUDIT,
+        output_directory / f"{Path(REASSIGN_OUTPUT_AUDIT).stem}.sig",
+    ]
+    input_paths = [
+        input_csv_path,
+        source_audit_path,
+        *(tasks_path / task for task in task_files),
+    ]
+
+    _write_and_publish_outputs(
+        output_directory,
+        output_paths,
+        input_paths,
+        force,
+        "Nytildelte eksamensopgaver",
+        student_rows,
+        assignments,
         input_csv_path,
         tasks_path,
-        output_path,
         task_files,
         all_task_counts,
         student_assignments,
@@ -437,4 +609,4 @@ def reassign_tasks(input_filename, tasks_dir, source_audit_filename):
         source_audit_payload=source_audit_payload,
     )
 
-    return output_path, audit_path, sig_path, all_task_counts
+    return output_paths[0], output_paths[1], output_paths[2], all_task_counts

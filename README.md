@@ -99,7 +99,7 @@ task-assigninator verify --help
 task-assigninator --version
 ```
 
-Help and version requests do not require an audit key. Assignment, reassignment, and verification require `TASK_ASSIGNMENT_AUDIT_KEY`, as described in [Required environment variable](#required-environment-variable). Successful output, including summaries and successful verification, is written to stdout; operational errors and failed verification are written to stderr. Exit codes are 0 for success/help/version, 1 for operational or domain errors, and 2 for invalid arguments or failed audit verification. The commands shown describe current behavior; output paths continue to use the existing task-directory filenames, with no output-directory option.
+Help and version requests do not require an audit key. Assignment, reassignment, and verification require `TASK_ASSIGNMENT_AUDIT_KEY`, as described in [Required environment variable](#required-environment-variable). Successful output, including summaries and successful verification, is written to stdout; operational errors and failed verification are written to stderr. Exit codes are 0 for success/help/version, 1 for operational or domain errors, and 2 for invalid arguments or failed audit verification. Assignment and reassignment accept `--output DIRECTORY`; if omitted, generated files remain in the task directory.
 
 The root-level `task-assigninator.py` wrapper remains available for direct execution from a source checkout without installation.
 
@@ -181,7 +181,7 @@ The examples below show the current installed command. The source-checkout wrapp
 ### Assign tasks
 
 ```sh
-task-assigninator assign --students students.csv --tasks ./tasks
+task-assigninator assign --students students.csv --tasks ./tasks --output ./results/ordinary
 ```
 
 For compatibility, both positional assignment forms are supported:
@@ -189,6 +189,7 @@ For compatibility, both positional assignment forms are supported:
 ```sh
 task-assigninator students.csv tasks
 task-assigninator assign students.csv tasks
+task-assigninator assign students.csv tasks --output ./results/ordinary
 ```
 
 ### Verify an audit
@@ -211,7 +212,13 @@ Use a new CSV containing the students who need a new task, together with the aud
 task-assigninator reassign --students reexam_students.csv --tasks ./tasks --audit ./tasks/assigned_tasks_audit.json
 ```
 
-The positional reassignment form remains available: `task-assigninator reassign reexam_students.csv tasks tasks/assigned_tasks_audit.json`.
+Choose a separate output directory for resit results; the original audit can be outside the task directory:
+
+```sh
+task-assigninator reassign --students reexam_students.csv --tasks ./tasks --audit ./results/ordinary/assigned_tasks_audit.json --output ./results/reexam
+```
+
+The positional reassignment form remains available, including output options: `task-assigninator reassign reexam_students.csv tasks tasks/assigned_tasks_audit.json --output ./results/reexam`.
 
 In this mode:
 - the task pool must be the same as for the original assignment,
@@ -223,17 +230,29 @@ Successful verification is reported as `OK` on stdout; failed verification is re
 
 ## Output
 
-The script writes the following files to the tasks directory:
+By default, the script writes generated files to the task directory. Use `--output DIRECTORY` with `assign` or `reassign` to keep examination inputs separate from generated results. A missing output directory is created. The task directory continues to be the source of examination task files, regardless of the output location.
+
+Ordinary assignment writes:
 
 - `assigned_tasks.html` — an HTML table with student number, name, and task
 - `assigned_tasks_audit.json` — audit information about the input, output, and assignments, including an HMAC-SHA256 signature field
 - `assigned_tasks_audit.sig` — the signature in a separate file
 
-For `reassign`, it writes instead:
+Reassignment writes instead:
 
 - `reassigned_tasks.html` — an HTML table with the new assignments
 - `reassigned_tasks_audit.json` — audit information about the input, output, new assignments, and reference to the original audit file
 - `reassigned_tasks_audit.sig` — the signature in a separate file
+
+Existing output files are never replaced by default. If any of the three intended artifacts already exists—including only one file of a partial set—the operation fails before changing it. Pass `--force` to replace only the intended regular output files; input CSVs, task files, source audits, symlinks, directories, and unrelated files are protected. For example:
+
+```sh
+task-assigninator assign students.csv ./tasks --output ./results/ordinary --force
+```
+
+The HTML, audit, and signature are generated in a temporary directory on the destination filesystem before publication. The audit hashes the staged HTML under its final filename; the audit is signed before any final artifact is published. A failure during generation leaves existing outputs untouched. Publication uses per-file filesystem operations and best-effort rollback, not a multi-file atomic transaction. Concurrent processes can still race, and process termination or power loss may leave a partial output set.
+
+If publication fails and rollback is incomplete, the CLI reports the absolute path of a retained recovery directory under the output directory. It contains backups named `.backup-<output filename>` (for example, `.backup-assigned_tasks.html`) and any remaining staged artifacts under their final filenames. The recovery directory is created with local-user-only permissions where supported. Treat it as confidential examination data; manual recovery may be necessary. Do not delete it until recovery is complete or you explicitly decide to discard its contents. Retention provides recovery material but does not guarantee recovery after every filesystem or process failure.
 
 ## Security and traceability
 
@@ -261,6 +280,8 @@ If verification reports `OK`, the audit file has not changed since it was genera
 ## Web API (Flask)
 
 The existing Flask REST API is in `app.py` and reuses the business logic in `src/task_assigninator/core.py`.
+
+The API continues to call the core with its existing positional arguments and therefore uses the task directory as its output directory. Since overwrite protection is now the default and the API does not expose a force option, a repeated assignment or reassignment that would reuse existing output filenames returns an operational error (currently HTTP 422) until those generated files are managed outside the API. This is an intentional compatibility impact; the API does not silently bypass protection.
 
 The API provides:
 - `POST /tasks` — upload tasks as a `.zip` file (replaces current task files)

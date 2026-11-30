@@ -21,11 +21,13 @@ def get_version():
             return tomllib.load(file)["project"]["version"]
 
 
-def run_assign_mode(base_filename, tasks_dir):
+def run_assign_mode(base_filename, tasks_dir, output_dir=None, force=False):
     if not base_filename.lower().endswith('.csv'):
         raise ValueError("Input file must be a .csv file")
 
-    output_path, audit_path, sig_path, all_task_counts = assign_tasks(base_filename, tasks_dir)
+    output_path, audit_path, sig_path, all_task_counts = assign_tasks(
+        base_filename, tasks_dir, output_dir=output_dir, force=force
+    )
     print(f"Assigned tasks to students: {output_path}")
     print(f"Audit trail written to: {audit_path}")
     print(f"Audit signature written to: {sig_path}")
@@ -34,7 +36,9 @@ def run_assign_mode(base_filename, tasks_dir):
         print(f"- {task_name}: {count}")
 
 
-def run_reassign_mode(base_filename, tasks_dir, source_audit_filename):
+def run_reassign_mode(
+    base_filename, tasks_dir, source_audit_filename, output_dir=None, force=False
+):
     if not base_filename.lower().endswith('.csv'):
         raise ValueError("Input file must be a .csv file")
 
@@ -45,6 +49,8 @@ def run_reassign_mode(base_filename, tasks_dir, source_audit_filename):
         base_filename,
         tasks_dir,
         source_audit_filename,
+        output_dir=output_dir,
+        force=force,
     )
     print(f"Reassigned tasks to students: {output_path}")
     print(f"Audit trail written to: {audit_path}")
@@ -115,6 +121,16 @@ def _build_parser():
         metavar="DIRECTORY",
         help="directory containing task files",
     )
+    assign_parser.add_argument(
+        "--output",
+        metavar="DIRECTORY",
+        help="directory for generated reports and audit files (default: task directory)",
+    )
+    assign_parser.add_argument(
+        "--force",
+        action="store_true",
+        help="replace existing generated output files",
+    )
 
     reassign_parser = subparsers.add_parser(
         "reassign",
@@ -156,6 +172,16 @@ def _build_parser():
         dest="audit_option",
         metavar="JSON_FILE",
         help="original assignment audit JSON file",
+    )
+    reassign_parser.add_argument(
+        "--output",
+        metavar="DIRECTORY",
+        help="directory for generated reports and audit files (default: task directory)",
+    )
+    reassign_parser.add_argument(
+        "--force",
+        action="store_true",
+        help="replace existing generated output files",
     )
 
     verify_parser = subparsers.add_parser(
@@ -203,7 +229,7 @@ def main(argv=None):
                 (parsed.students_option, parsed.tasks_option),
                 ("student CSV file", "task directory"),
             )
-            run_assign_mode(students, tasks)
+            run_assign_mode(students, tasks, parsed.output, parsed.force)
             return 0
 
         if parsed.command == "reassign":
@@ -217,7 +243,7 @@ def main(argv=None):
                 (parsed.students_option, parsed.tasks_option, parsed.audit_option),
                 ("student CSV file", "task directory", "original audit JSON file"),
             )
-            run_reassign_mode(students, tasks, audit)
+            run_reassign_mode(students, tasks, audit, parsed.output, parsed.force)
             return 0
 
         return run_verify_mode(parsed.audit_target)

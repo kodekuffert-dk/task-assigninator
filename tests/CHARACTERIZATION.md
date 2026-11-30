@@ -8,7 +8,7 @@ The tests in this directory characterize the extracted core and the standalone C
 - Reassignment excludes each student's previous task and greedily selects among the currently least-used eligible tasks. The tests do not claim a globally optimal distribution when students have different eligibility sets.
 - Ordinary assignment and reassignment reject duplicate student identifiers using the existing SHA-256 identity semantics. Distinct identifiers with identical names remain valid.
 - The CSV reader accepts ragged rows: absent cells become empty values and additional cells are ignored by the student loader. It supports UTF-8/BOM and CP1252 input.
-- Task discovery excludes the known generated filenames but otherwise treats regular files as tasks.
+- Task discovery excludes the known generated filenames but otherwise treats regular files as tasks. It scans only direct files; output staging directories are not included in the pool.
 - HTML output escapes student values, task names, and the report title.
 - Audit verification authenticates canonicalized JSON content with HMAC-SHA256. A sidecar signature is checked when present, but a correctly signed audit without a sidecar is accepted. Audit data includes hashes of the CSV, task files, HTML, and assignment list.
 - Successful assignment and reassignment exit 0; failed verification exits 2.
@@ -18,6 +18,16 @@ The tests in this directory characterize the extracted core and the standalone C
 - The CLI now uses `argparse`; global and subcommand help exit 0, version reporting exits 0, and invocation without a command exits 2. Help and version do not require the audit key.
 - The preferred assignment/reassignment forms use named options, while all previously supported positional forms remain covered by regression tests.
 - Compared with the pre-Iteration 4 CLI, help no longer prints the old manual usage text or exits 1. Failed audit verification now writes its `FAILED` message to stderr rather than stdout. Operational/domain errors use stderr and exit 1; invalid arguments use stderr and exit 2.
+
+## Output management (Iteration 5B)
+
+- Assignment and reassignment accept an optional output directory; without one, generated artifacts remain in the task directory and keep their existing filenames.
+- An output directory is created when missing. The task directory remains the source for task discovery and audit task hashes, even when generated files go elsewhere.
+- By default, any existing intended output artifact rejects the operation, including partial output sets. `--force` replaces only regular files at the three intended generated paths; symlink/directory targets and collisions with the CSV, discovered task files, or reassignment source audit are rejected.
+- HTML, audit JSON, and signature are generated in a same-filesystem temporary staging directory. Audit HTML hash and filename metadata refer to the staged HTML using the final filename. The signature is generated before publication.
+- Non-force publication uses no-clobber file creation and rechecks targets before publishing. If a later artifact cannot be published, already-published files are rolled back best-effort. Forced operations save existing outputs in staging before replacement and restore them on recoverable publication failures.
+- This is not a multi-file atomic transaction. Concurrent processes can race; termination or power loss may leave a partial output set. Successful publication, generation failure, and successful rollback remove staging directories. If rollback is incomplete, the staging directory is preserved and its absolute path is reported on stderr; backups use `.backup-<original output filename>`, while remaining staged artifacts retain their final filenames. Treat preserved recovery material as confidential examination data, perform manual recovery if needed, and delete it only after successful recovery or an explicit decision to discard it. Recovery is not guaranteed under all filesystem failures.
+- Existing REST API callers remain callable with their prior positional arguments and use the task directory by default. Because the API does not expose `force`, a repeated assignment/reassignment with existing output names is rejected and currently becomes an HTTP 422 operational error.
 
 ## Technical debt and design limitations
 
@@ -32,6 +42,7 @@ The tests in this directory characterize the extracted core and the standalone C
 - Repeated named CLI options are accepted.
 - `argparse` accepts abbreviated options.
 - Package version discovery occurs eagerly when constructing the argument parser.
+- Task discovery has no extension allowlist and treats any direct regular file as a task unless its filename is one of the known generated names; arbitrary files placed in the task directory can therefore enter the pool.
 
 ## Signed legacy audit fixture
 
@@ -40,5 +51,5 @@ The tests in this directory characterize the extracted core and the standalone C
 ## Not covered
 
 - Flask REST API and Docker behavior remain outside the test scope for this core/CLI extraction.
-- Tests do not exercise every recognized CSV header alias, every malformed quoting case, missing/corrupt audit JSON syntax, filesystem permission failures, or concurrent CLI runs.
+- Tests do not exercise every recognized CSV header alias, every malformed quoting case, missing/corrupt audit JSON syntax, filesystem permission failures beyond recovery-directory mode, concurrent CLI runs, process termination, or power loss.
 - Audit verification validates its signature and optional sidecar; it does not independently revalidate the original artifact hashes (TD-003).

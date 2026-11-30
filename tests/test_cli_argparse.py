@@ -54,8 +54,8 @@ def write_synthetic_inputs(tmp_path):
 
 def test_subcommand_help_succeeds_without_audit_key(tmp_path):
     expected_help = {
-        "assign": ("--students", "--tasks"),
-        "reassign": ("--students", "--tasks", "--audit"),
+        "assign": ("--students", "--tasks", "--output", "--force"),
+        "reassign": ("--students", "--tasks", "--audit", "--output", "--force"),
         "verify": ("DIRECTORY_OR_JSON",),
     }
     for command, expected_items in expected_help.items():
@@ -205,6 +205,118 @@ def test_named_option_reassignment_succeeds(tmp_path):
     assert "Reassigned tasks to students:" in result.stdout
     assert result.stderr == ""
     assert (tasks_dir / "reassigned_tasks_audit.json").is_file()
+
+
+def test_named_output_option_separates_results_and_verification(tmp_path):
+    students_csv, tasks_dir = write_synthetic_inputs(tmp_path)
+    output_dir = tmp_path / "ordinary results"
+
+    result = run_cli(
+        tmp_path,
+        "assign",
+        "--students",
+        students_csv,
+        "--tasks",
+        tasks_dir,
+        "--output",
+        output_dir,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert (output_dir / "assigned_tasks.html").is_file()
+    assert (output_dir / "assigned_tasks_audit.json").is_file()
+    assert (output_dir / "assigned_tasks_audit.sig").is_file()
+    forced = run_cli(
+        tmp_path,
+        "assign",
+        "--students",
+        students_csv,
+        "--tasks",
+        tasks_dir,
+        "--output",
+        output_dir,
+        "--force",
+    )
+    assert forced.returncode == 0, forced.stderr
+    verification = run_cli(
+        tmp_path, "verify", output_dir / "assigned_tasks_audit.json"
+    )
+    assert verification.returncode == 0, verification.stderr
+    assert "OK: Audit signature verified" in verification.stdout
+
+
+def test_positional_and_shorthand_forms_support_output_and_force(tmp_path):
+    students_csv, tasks_dir = write_synthetic_inputs(tmp_path)
+    output_dir = tmp_path / "results"
+    first = run_cli(tmp_path, "assign", students_csv, tasks_dir, "--output", output_dir)
+    assert first.returncode == 0, first.stderr
+
+    refused = run_cli(tmp_path, students_csv, tasks_dir, "--output", output_dir)
+    assert refused.returncode == 1
+    assert refused.stdout == ""
+    assert "Output artifact already exists" in refused.stderr
+
+    forced = run_cli(
+        tmp_path,
+        students_csv,
+        tasks_dir,
+        "--output",
+        output_dir,
+        "--force",
+    )
+    assert forced.returncode == 0, forced.stderr
+    assert "Assigned tasks to students:" in forced.stdout
+    assert forced.stderr == ""
+
+
+def test_cli_reassignment_accepts_source_audit_outside_task_directory(tmp_path):
+    students_csv, tasks_dir = write_synthetic_inputs(tmp_path)
+    original_output = tmp_path / "original output"
+    assigned = run_cli(
+        tmp_path,
+        "assign",
+        "--students",
+        students_csv,
+        "--tasks",
+        tasks_dir,
+        "--output",
+        original_output,
+    )
+    assert assigned.returncode == 0, assigned.stderr
+
+    reexam_output = tmp_path / "reexam output"
+    reassigned = run_cli(
+        tmp_path,
+        "reassign",
+        "--students",
+        students_csv,
+        "--tasks",
+        tasks_dir,
+        "--audit",
+        original_output / "assigned_tasks_audit.json",
+        "--output",
+        reexam_output,
+    )
+
+    assert reassigned.returncode == 0, reassigned.stderr
+    assert (reexam_output / "reassigned_tasks_audit.json").is_file()
+    verified = run_cli(
+        tmp_path, "verify", reexam_output / "reassigned_tasks_audit.json"
+    )
+    assert verified.returncode == 0, verified.stderr
+
+    positional_output = tmp_path / "positional reexam output"
+    positional = run_cli(
+        tmp_path,
+        "reassign",
+        students_csv,
+        tasks_dir,
+        original_output / "assigned_tasks_audit.json",
+        "--output",
+        positional_output,
+    )
+    assert positional.returncode == 0, positional.stderr
+    assert (positional_output / "reassigned_tasks_audit.json").is_file()
 
 
 @pytest.mark.parametrize(
