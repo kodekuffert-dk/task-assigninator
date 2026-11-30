@@ -41,3 +41,10 @@ Thumbs.db
 *.tmp
 *.bak
 *~
+
+# Local examination data and generated results
+/data/
+/results/
+
+# Iteration review packages
+/diffs/
