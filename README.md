@@ -70,17 +70,38 @@ python -m pip install -r requirements-dev.txt
 
 ### Installed command syntax
 
-The installed `task-assigninator` command supports the existing modes and arguments:
+The preferred syntax uses named options for assignment and reassignment:
 
 ```sh
-task-assigninator assign students.csv tasks
+task-assigninator assign --students students.csv --tasks ./tasks
+task-assigninator reassign --students reexam_students.csv --tasks ./tasks --audit ./tasks/assigned_tasks_audit.json
+task-assigninator verify ./tasks/assigned_tasks_audit.json
+task-assigninator verify ./tasks
+```
+
+The existing positional forms remain supported:
+
+```sh
 task-assigninator students.csv tasks
+task-assigninator assign students.csv tasks
 task-assigninator reassign reexam_students.csv tasks tasks/assigned_tasks_audit.json
 task-assigninator verify tasks
 task-assigninator verify tasks/reassigned_tasks_audit.json
 ```
 
-Set `TASK_ASSIGNMENT_AUDIT_KEY` before running assignment, reassignment, or verification as described in [Required environment variable](#required-environment-variable). The root-level `task-assigninator.py` wrapper remains available for direct execution from a source checkout without installation.
+Use global or command-specific help, or request the installed package version. Version reporting reads installed distribution metadata; from an uninstalled source checkout it derives the version from `pyproject.toml`:
+
+```sh
+task-assigninator --help
+task-assigninator assign --help
+task-assigninator reassign --help
+task-assigninator verify --help
+task-assigninator --version
+```
+
+Help and version requests do not require an audit key. Assignment, reassignment, and verification require `TASK_ASSIGNMENT_AUDIT_KEY`, as described in [Required environment variable](#required-environment-variable). Successful output, including summaries and successful verification, is written to stdout; operational errors and failed verification are written to stderr. Exit codes are 0 for success/help/version, 1 for operational or domain errors, and 2 for invalid arguments or failed audit verification. The commands shown describe current behavior; output paths continue to use the existing task-directory filenames, with no output-directory option.
+
+The root-level `task-assigninator.py` wrapper remains available for direct execution from a source checkout without installation.
 
 ## Run tests
 
@@ -119,7 +140,7 @@ All files in the tasks directory are treated as tasks, except generated output a
 
 ## Required environment variable
 
-Before running the script, set a key for audit signing:
+Before running assignment, reassignment, or audit verification, set the audit key. Help and version requests do not require it:
 
 ```sh
 export TASK_ASSIGNMENT_AUDIT_KEY="your-secret-key"
@@ -155,34 +176,31 @@ nummer;navn
 
 ## Usage
 
+The examples below show the current installed command. The source-checkout wrapper supports the same syntax by replacing `task-assigninator` with `python3 task-assigninator.py`.
+
 ### Assign tasks
 
 ```sh
-python3 task-assigninator.py assign students.csv tasks
+task-assigninator assign --students students.csv --tasks ./tasks
 ```
 
-The backward-compatible command form is also supported:
+For compatibility, both positional assignment forms are supported:
 
 ```sh
-python3 task-assigninator.py students.csv tasks
-```
-
-The source-layout package can also be invoked when `src/` is on the Python module search path:
-
-```sh
-PYTHONPATH=src python3 -m task_assigninator assign students.csv tasks
+task-assigninator students.csv tasks
+task-assigninator assign students.csv tasks
 ```
 
 ### Verify an audit
 
 ```sh
-python3 task-assigninator.py verify tasks
+task-assigninator verify tasks
 ```
 
 You can also verify a specific audit file, for example after a reassignment:
 
 ```sh
-python3 task-assigninator.py verify tasks/reassigned_tasks_audit.json
+task-assigninator verify tasks/reassigned_tasks_audit.json
 ```
 
 ### Reassign tasks for a resit
@@ -190,8 +208,10 @@ python3 task-assigninator.py verify tasks/reassigned_tasks_audit.json
 Use a new CSV containing the students who need a new task, together with the audit file from the original assignment:
 
 ```sh
-python3 task-assigninator.py reassign reexam_students.csv tasks tasks/assigned_tasks_audit.json
+task-assigninator reassign --students reexam_students.csv --tasks ./tasks --audit ./tasks/assigned_tasks_audit.json
 ```
+
+The positional reassignment form remains available: `task-assigninator reassign reexam_students.csv tasks tasks/assigned_tasks_audit.json`.
 
 In this mode:
 - the task pool must be the same as for the original assignment,
@@ -199,7 +219,7 @@ In this mode:
 - each student receives a new task from the same pool, and
 - no student can receive the task they were assigned previously.
 
-Successful verification is reported as `OK`; failed verification is reported as `FAILED` and exits with status 2.
+Successful verification is reported as `OK` on stdout; failed verification is reported as `FAILED` on stderr and exits with status 2. Invalid command-line arguments exit with status 2, while operational/domain errors exit with status 1. Help and version information exit with status 0.
 
 ## Output
 

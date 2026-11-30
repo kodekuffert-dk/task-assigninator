@@ -1,4 +1,7 @@
+import argparse
+import importlib.metadata
 import sys
+import tomllib
 from pathlib import Path
 
 from .core import (
@@ -7,6 +10,15 @@ from .core import (
     reassign_tasks,
     verify_audit_file,
 )
+
+
+def get_version():
+    try:
+        return importlib.metadata.version("task-assigninator")
+    except importlib.metadata.PackageNotFoundError:
+        project_file = Path(__file__).resolve().parents[2] / "pyproject.toml"
+        with project_file.open("rb") as file:
+            return tomllib.load(file)["project"]["version"]
 
 
 def run_assign_mode(base_filename, tasks_dir):
@@ -54,37 +66,161 @@ def run_verify_mode(audit_target):
     is_valid, message = verify_audit_file(audit_path)
     if is_valid:
         print(f"OK: {message}")
-    else:
-        print(f"FAILED: {message}")
-        sys.exit(2)
+        return 0
+
+    print(f"FAILED: {message}", file=sys.stderr)
+    return 2
 
 
-def main():
+def _build_parser():
+    parser = argparse.ArgumentParser(
+        prog="task-assigninator",
+        description="Assign tasks to students and verify signed audit files.",
+        epilog="Legacy assignment form: task-assigninator <students.csv> <tasks>",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {get_version()}",
+        help="show the installed package version and exit",
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True, title="commands")
+
+    assign_parser = subparsers.add_parser(
+        "assign",
+        help="assign tasks to students",
+        description="Generate an ordinary task assignment and signed audit log.",
+    )
+    assign_parser.add_argument(
+        "students_positional",
+        nargs="?",
+        metavar="students.csv",
+        help="student CSV file (legacy positional form)",
+    )
+    assign_parser.add_argument(
+        "tasks_positional",
+        nargs="?",
+        metavar="tasks",
+        help="task directory (legacy positional form)",
+    )
+    assign_parser.add_argument(
+        "--students",
+        dest="students_option",
+        metavar="CSV_FILE",
+        help="student CSV file",
+    )
+    assign_parser.add_argument(
+        "--tasks",
+        dest="tasks_option",
+        metavar="DIRECTORY",
+        help="directory containing task files",
+    )
+
+    reassign_parser = subparsers.add_parser(
+        "reassign",
+        help="generate replacement assignments",
+        description="Reassign students using the original signed assignment audit.",
+    )
+    reassign_parser.add_argument(
+        "students_positional",
+        nargs="?",
+        metavar="students.csv",
+        help="student CSV file (legacy positional form)",
+    )
+    reassign_parser.add_argument(
+        "tasks_positional",
+        nargs="?",
+        metavar="tasks",
+        help="task directory (legacy positional form)",
+    )
+    reassign_parser.add_argument(
+        "audit_positional",
+        nargs="?",
+        metavar="original_audit.json",
+        help="original assignment audit JSON file (legacy positional form)",
+    )
+    reassign_parser.add_argument(
+        "--students",
+        dest="students_option",
+        metavar="CSV_FILE",
+        help="student CSV file for reassignment",
+    )
+    reassign_parser.add_argument(
+        "--tasks",
+        dest="tasks_option",
+        metavar="DIRECTORY",
+        help="directory containing task files",
+    )
+    reassign_parser.add_argument(
+        "--audit",
+        dest="audit_option",
+        metavar="JSON_FILE",
+        help="original assignment audit JSON file",
+    )
+
+    verify_parser = subparsers.add_parser(
+        "verify",
+        help="verify an audit file or the default audit in a task directory",
+        description="Check the signature of an audit JSON file.",
+    )
+    verify_parser.add_argument(
+        "audit_target",
+        metavar="DIRECTORY_OR_JSON",
+        help="task directory or audit JSON file to verify",
+    )
+    return parser, assign_parser, reassign_parser
+
+
+def _resolve_assignment_arguments(parser, positional, options, labels):
+    has_positional = any(value is not None for value in positional)
+    has_options = any(value is not None for value in options)
+
+    if has_positional and has_options:
+        parser.error("cannot mix positional arguments and named options")
+
+    selected = positional if has_positional else options
+    if any(value is None for value in selected):
+        form = "positional arguments" if has_positional else "named options"
+        parser.error(f"provide all required {form}: {', '.join(labels)}")
+
+    return selected
+
+
+def main(argv=None):
+    parser, assign_parser, reassign_parser = _build_parser()
+    arguments = list(sys.argv[1:] if argv is None else argv)
+
+    # Preserve the original shorthand: task-assigninator students.csv tasks.
+    if arguments and arguments[0].lower().endswith('.csv'):
+        arguments.insert(0, "assign")
+
+    parsed = parser.parse_args(arguments)
     try:
-        # Backward compatible mode: script.py <students.csv> <tasks_folder>
-        if len(sys.argv) == 3 and sys.argv[1].lower().endswith('.csv'):
-            run_assign_mode(sys.argv[1], sys.argv[2])
-            return
+        if parsed.command == "assign":
+            students, tasks = _resolve_assignment_arguments(
+                assign_parser,
+                (parsed.students_positional, parsed.tasks_positional),
+                (parsed.students_option, parsed.tasks_option),
+                ("student CSV file", "task directory"),
+            )
+            run_assign_mode(students, tasks)
+            return 0
 
-        if len(sys.argv) == 4 and sys.argv[1] == "assign":
-            run_assign_mode(sys.argv[2], sys.argv[3])
-            return
+        if parsed.command == "reassign":
+            students, tasks, audit = _resolve_assignment_arguments(
+                reassign_parser,
+                (
+                    parsed.students_positional,
+                    parsed.tasks_positional,
+                    parsed.audit_positional,
+                ),
+                (parsed.students_option, parsed.tasks_option, parsed.audit_option),
+                ("student CSV file", "task directory", "original audit JSON file"),
+            )
+            run_reassign_mode(students, tasks, audit)
+            return 0
 
-        if len(sys.argv) == 5 and sys.argv[1] == "reassign":
-            run_reassign_mode(sys.argv[2], sys.argv[3], sys.argv[4])
-            return
-
-        if len(sys.argv) == 3 and sys.argv[1] == "verify":
-            run_verify_mode(sys.argv[2])
-            return
-
-        print("Usage:")
-        print("  task-assigninator.py <students.csv> <tasks_folder>")
-        print("  task-assigninator.py assign <students.csv> <tasks_folder>")
-        print("  task-assigninator.py reassign <students.csv> <tasks_folder> <original_audit.json>")
-        print("  task-assigninator.py verify <tasks_folder|audit.json>")
-        print("Environment variable required: TASK_ASSIGNMENT_AUDIT_KEY")
-        sys.exit(1)
-    except ValueError as error:
-        print(error)
-        sys.exit(1)
+        return run_verify_mode(parsed.audit_target)
+    except (OSError, ValueError) as error:
+        print(error, file=sys.stderr)
+        return 1

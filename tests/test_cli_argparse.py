@@ -1,0 +1,270 @@
+import os
+import subprocess
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+CLI_PATH = PROJECT_ROOT / "task-assigninator.py"
+SOURCE_ROOT = PROJECT_ROOT / "src"
+TEST_AUDIT_KEY = "pytest-only-audit-key"
+
+
+def run_cli(tmp_path, *arguments, audit_key=TEST_AUDIT_KEY, module=False):
+    environment = os.environ.copy()
+    environment.pop("PYTHONPATH", None)
+    if audit_key is None:
+        environment.pop("TASK_ASSIGNMENT_AUDIT_KEY", None)
+    else:
+        environment["TASK_ASSIGNMENT_AUDIT_KEY"] = audit_key
+
+    command = [sys.executable]
+    if module:
+        environment["PYTHONPATH"] = str(SOURCE_ROOT)
+        command.extend(("-S", "-m", "task_assigninator"))
+    else:
+        command.append(str(CLI_PATH))
+    command.extend(str(argument) for argument in arguments)
+    return subprocess.run(
+        command,
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+
+
+def write_synthetic_inputs(tmp_path):
+    students_csv = tmp_path / "students.csv"
+    students_csv.write_text(
+        "student_number;name\n11;Synthetic One\n12;Synthetic Two\n",
+        encoding="utf-8",
+    )
+    tasks_dir = tmp_path / "tasks"
+    tasks_dir.mkdir()
+    for task_name in ("one.md", "two.md"):
+        (tasks_dir / task_name).write_text(f"Synthetic {task_name}\n", encoding="utf-8")
+    return students_csv, tasks_dir
+
+
+def test_subcommand_help_succeeds_without_audit_key(tmp_path):
+    expected_help = {
+        "assign": ("--students", "--tasks"),
+        "reassign": ("--students", "--tasks", "--audit"),
+        "verify": ("DIRECTORY_OR_JSON",),
+    }
+    for command, expected_items in expected_help.items():
+        result = run_cli(tmp_path, command, "--help", audit_key=None)
+
+        assert result.returncode == 0
+        assert f"usage: task-assigninator {command}" in result.stdout
+        assert all(item in result.stdout for item in expected_items)
+        assert result.stderr == ""
+
+
+def test_version_succeeds_from_source_checkout_without_audit_key(tmp_path):
+    result = run_cli(tmp_path, "--version", audit_key=None)
+
+    assert result.returncode == 0
+    assert result.stdout == "task-assigninator 0.1.0\n"
+    assert result.stderr == ""
+
+
+def test_source_version_fallback_reads_project_metadata():
+    from task_assigninator import cli
+
+    with patch.object(
+        cli.importlib.metadata,
+        "version",
+        side_effect=cli.importlib.metadata.PackageNotFoundError,
+    ):
+        assert cli.get_version() == "0.1.0"
+
+
+def test_invocation_without_arguments_prints_usage_and_exits_two(tmp_path):
+    result = run_cli(tmp_path, audit_key=None)
+
+    assert result.returncode == 2
+    assert "usage: task-assigninator" in result.stderr
+    assert result.stdout == ""
+
+
+def test_unknown_command_is_an_argument_error(tmp_path):
+    result = run_cli(tmp_path, "unknown", audit_key=None)
+
+    assert result.returncode == 2
+    assert "invalid choice" in result.stderr
+    assert result.stdout == ""
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ("assign",),
+        ("assign", "--students", "students.csv"),
+        ("assign", "students.csv"),
+        ("reassign",),
+        ("reassign", "--students", "students.csv", "--tasks", "tasks"),
+        ("reassign", "students.csv", "tasks"),
+        ("verify",),
+    ],
+)
+def test_missing_required_arguments_are_argument_errors(tmp_path, arguments):
+    result = run_cli(tmp_path, *arguments, audit_key=None)
+
+    assert result.returncode == 2
+    assert "error:" in result.stderr
+    assert result.stdout == ""
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ("assign", "students.csv", "tasks", "extra"),
+        ("assign", "--students", "students.csv", "--tasks", "tasks", "extra"),
+        ("reassign", "students.csv", "tasks", "audit.json", "extra"),
+        ("verify", "audit.json", "extra"),
+    ],
+)
+def test_invalid_extra_arguments_are_rejected(tmp_path, arguments):
+    result = run_cli(tmp_path, *arguments, audit_key=None)
+
+    assert result.returncode == 2
+    assert "error:" in result.stderr
+    assert result.stdout == ""
+
+
+def test_named_option_assignment_succeeds_and_uses_stdout(tmp_path):
+    students_csv, tasks_dir = write_synthetic_inputs(tmp_path)
+
+    result = run_cli(
+        tmp_path,
+        "assign",
+        "--students",
+        students_csv,
+        "--tasks",
+        tasks_dir,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "Assigned tasks to students:" in result.stdout
+    assert result.stderr == ""
+    assert (tasks_dir / "assigned_tasks_audit.json").is_file()
+
+
+def test_named_option_reassignment_succeeds(tmp_path):
+    students_csv, tasks_dir = write_synthetic_inputs(tmp_path)
+    assigned = run_cli(tmp_path, students_csv, tasks_dir)
+    assert assigned.returncode == 0, assigned.stdout + assigned.stderr
+
+    result = run_cli(
+        tmp_path,
+        "reassign",
+        "--students",
+        students_csv,
+        "--tasks",
+        tasks_dir,
+        "--audit",
+        tasks_dir / "assigned_tasks_audit.json",
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "Reassigned tasks to students:" in result.stdout
+    assert result.stderr == ""
+    assert (tasks_dir / "reassigned_tasks_audit.json").is_file()
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ("assign", "students.csv", "tasks", "--students", "students.csv", "--tasks", "tasks"),
+        (
+            "reassign",
+            "students.csv",
+            "tasks",
+            "audit.json",
+            "--students",
+            "students.csv",
+            "--tasks",
+            "tasks",
+            "--audit",
+            "audit.json",
+        ),
+        ("assign", "students.csv", "--tasks", "tasks"),
+    ],
+)
+def test_positional_and_named_forms_cannot_be_mixed(tmp_path, arguments):
+    result = run_cli(tmp_path, *arguments, audit_key=None)
+
+    assert result.returncode == 2
+    assert "cannot mix positional arguments and named options" in result.stderr
+    assert result.stdout == ""
+
+
+def test_failed_audit_verification_uses_stderr_and_exit_two(tmp_path):
+    students_csv, tasks_dir = write_synthetic_inputs(tmp_path)
+    assigned = run_cli(tmp_path, "assign", students_csv, tasks_dir)
+    assert assigned.returncode == 0, assigned.stdout + assigned.stderr
+
+    result = run_cli(
+        tmp_path,
+        "verify",
+        tasks_dir / "assigned_tasks_audit.json",
+        audit_key="incorrect-test-key",
+    )
+
+    assert result.returncode == 2
+    assert "FAILED: Audit JSON signature mismatch" in result.stderr
+    assert result.stdout == ""
+
+
+def test_operational_error_uses_stderr_and_exit_one(tmp_path):
+    result = run_cli(
+        tmp_path,
+        "assign",
+        "--students",
+        tmp_path / "missing.csv",
+        "--tasks",
+        tmp_path / "missing-tasks",
+    )
+
+    assert result.returncode == 1
+    assert result.stderr
+    assert result.stdout == ""
+
+
+def test_missing_audit_file_is_an_operational_error(tmp_path):
+    result = run_cli(tmp_path, "verify", tmp_path / "missing.json")
+
+    assert result.returncode == 1
+    assert "Audit file not found" in result.stderr
+    assert result.stdout == ""
+
+
+def test_main_accepts_an_explicit_argument_list(tmp_path, monkeypatch, capsys):
+    from task_assigninator.cli import main
+
+    students_csv, tasks_dir = write_synthetic_inputs(tmp_path)
+    monkeypatch.setenv("TASK_ASSIGNMENT_AUDIT_KEY", TEST_AUDIT_KEY)
+
+    result = main(["assign", "--students", str(students_csv), "--tasks", str(tasks_dir)])
+
+    assert result == 0
+    assert "Assigned tasks to students:" in capsys.readouterr().out
+
+
+def test_package_module_help_and_source_wrapper_work_without_audit_key(tmp_path):
+    module_result = run_cli(tmp_path, "--help", audit_key=None, module=True)
+    wrapper_result = run_cli(tmp_path, "--help", audit_key=None)
+
+    assert module_result.returncode == 0
+    assert "usage: task-assigninator" in module_result.stdout
+    assert module_result.stderr == ""
+    assert wrapper_result.returncode == 0
+    assert "usage: task-assigninator" in wrapper_result.stdout
+    assert wrapper_result.stderr == ""

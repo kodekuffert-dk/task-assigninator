@@ -11,7 +11,10 @@ TEST_AUDIT_KEY = "pytest-only-audit-key"
 
 def run_cli(tmp_path, *arguments, audit_key=TEST_AUDIT_KEY):
     environment = os.environ.copy()
-    environment["TASK_ASSIGNMENT_AUDIT_KEY"] = audit_key
+    if audit_key is None:
+        environment.pop("TASK_ASSIGNMENT_AUDIT_KEY", None)
+    else:
+        environment["TASK_ASSIGNMENT_AUDIT_KEY"] = audit_key
     return subprocess.run(
         [sys.executable, str(CLI_PATH), *(str(argument) for argument in arguments)],
         cwd=tmp_path,
@@ -30,12 +33,13 @@ def write_csv(path, rows):
     return path
 
 
-def test_help_style_invocation_prints_usage_and_exits_one(tmp_path):
-    result = run_cli(tmp_path, "--help")
+def test_global_help_prints_usage_and_exits_zero_without_audit_key(tmp_path):
+    result = run_cli(tmp_path, "--help", audit_key=None)
 
-    assert result.returncode == 1
-    assert "task-assigninator.py <students.csv> <tasks_folder>" in result.stdout
-    assert "task-assigninator.py reassign <students.csv>" in result.stdout
+    assert result.returncode == 0
+    assert "usage: task-assigninator" in result.stdout
+    assert "assign" in result.stdout
+    assert result.stderr == ""
 
 
 def test_cli_assignment_verification_and_reassignment(tmp_path):
@@ -85,7 +89,8 @@ def test_cli_failed_audit_verification_exits_two(tmp_path):
     )
 
     assert verification.returncode == 2
-    assert "FAILED: Audit JSON signature mismatch" in verification.stdout
+    assert "FAILED: Audit JSON signature mismatch" in verification.stderr
+    assert verification.stdout == ""
 
 
 def test_core_import_does_not_execute_cli_or_import_rest_dependencies(tmp_path):
@@ -149,5 +154,5 @@ def test_package_module_invocation_works_from_unrelated_directory(tmp_path):
         timeout=10,
     )
 
-    assert result.returncode == 1
-    assert "task-assigninator.py <students.csv> <tasks_folder>" in result.stdout
+    assert result.returncode == 0
+    assert "Legacy assignment form: task-assigninator <students.csv> <tasks>" in result.stdout

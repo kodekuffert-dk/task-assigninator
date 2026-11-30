@@ -11,7 +11,13 @@ The tests in this directory characterize the extracted core and the standalone C
 - Task discovery excludes the known generated filenames but otherwise treats regular files as tasks.
 - HTML output escapes student values, task names, and the report title.
 - Audit verification authenticates canonicalized JSON content with HMAC-SHA256. A sidecar signature is checked when present, but a correctly signed audit without a sidecar is accepted. Audit data includes hashes of the CSV, task files, HTML, and assignment list.
-- `--help` is not a dedicated help command: it prints usage and exits with status 1. Successful assignment and reassignment exit 0; failed verification exits 2.
+- Successful assignment and reassignment exit 0; failed verification exits 2.
+
+## CLI behavior updates (Iteration 4)
+
+- The CLI now uses `argparse`; global and subcommand help exit 0, version reporting exits 0, and invocation without a command exits 2. Help and version do not require the audit key.
+- The preferred assignment/reassignment forms use named options, while all previously supported positional forms remain covered by regression tests.
+- Compared with the pre-Iteration 4 CLI, help no longer prints the old manual usage text or exits 1. Failed audit verification now writes its `FAILED` message to stderr rather than stdout. Operational/domain errors use stderr and exit 1; invalid arguments use stderr and exit 2.
 
 ## Confirmed limitations and defects
 
