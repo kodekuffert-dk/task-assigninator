@@ -1,86 +1,75 @@
-# Task Assigniator
+# Task Assigninator
 
-Et lille Python-værktøj til at fordele opgaver tilfældigt mellem studerende ud fra en CSV-fil.
+A small Python tool for randomly assigning tasks to students from a CSV file.
 
-Scriptet:
-- læser studerende fra en semikolon-separeret CSV,
-- læser opgavefiler fra en mappe,
-- fordeler opgaver i runder (alle opgaver bruges én gang, før genbrug),
-- kan lave nytildeling til reeksamen ud fra den oprindelige audit-fil,
-- genererer en HTML-oversigt,
-- opretter en audit-log med signatur,
-- kan verificere audit-filen bagefter.
+The script:
+- reads students from a semicolon-separated CSV file,
+- reads task files from a directory,
+- assigns tasks in rounds (each task is used once before any task is reused),
+- supports reassignment for resits using the original audit file,
+- generates an HTML overview,
+- creates a signed audit log, and
+- verifies an audit file after generation.
 
-## Krav
+## Requirements
 
-- Python 3.9+ (anbefalet)
-- Ingen eksterne pakker kræves
+- Python 3.9 or later (recommended)
+- No external packages for the standalone CLI
 
-Til web-versionen:
-- Flask og gunicorn (installeres via requirements.txt)
-- Docker (hvis du vil kore i container)
+For the preserved web API:
+- Flask and Gunicorn (installed from `requirements.txt`)
+- Docker (if you want to run the API in a container)
 
-## Forventet struktur
+## Expected structure
 
-Eksempel:
+Example:
 
 ```text
 project/
-	task-assigniator.py
-	students.csv
-	tasks/
-		opgave-1.md
-		opgave-2.md
-		opgave-3.md
+    task-assigninator.py
+    students.csv
+    tasks/
+        task-1.md
+        task-2.md
+        task-3.md
 ```
 
-Bemærk:
-- Alle filer i opgavemappen betragtes som opgaver, undtagen:
-	- assigned_tasks.md
-	- assigned_tasks.html
-	- assigned_tasks_audit.json
+All files in the tasks directory are treated as tasks, except generated output and audit files, including:
+- `assigned_tasks.md`
+- `assigned_tasks.html`
+- `assigned_tasks_audit.json` and its `.sig` file
+- `reassigned_tasks.html`
+- `reassigned_tasks_audit.json` and its `.sig` file
 
-## Miljøvariabel (påkrævet)
+## Required environment variable
 
-Før kørsel skal du sætte en nøgle til audit-signering:
+Before running the script, set a key for audit signing:
 
-PowerShell:
-
-```powershell
-$env:TASK_ASSIGNMENT_AUDIT_KEY = "din-hemmelige-noegle"
+```sh
+export TASK_ASSIGNMENT_AUDIT_KEY="your-secret-key"
 ```
 
-CMD:
+## CSV format
 
-```cmd
-set TASK_ASSIGNMENT_AUDIT_KEY=din-hemmelige-noegle
-```
+CSV files use a semicolon as the delimiter and must have a header row. The script tries to identify the student number and name columns automatically.
 
-## CSV-format
+Recognized student-number headers include:
+- `nummer`
+- `studentnr`
+- `studienummer`
+- `nr`
+- `id`
+- `number`
 
-CSV læses med semikolon som separator.
+Recognized name headers include:
+- `navn`
+- `name`
+- `fulde navn`
+- `full name`
 
-Header-række forventes. Scriptet forsøger automatisk at finde kolonner for nummer og navn.
+If the headers do not match, the first column is used as the student number and the second column, if present, as the name.
 
-Typiske overskrifter for nummer:
-- nummer
-- studentnr
-- studienummer
-- nr
-- id
-- number
-
-Typiske overskrifter for navn:
-- navn
-- name
-- fulde navn
-- full name
-
-Hvis headers ikke matcher, bruges fallback:
-- kolonne 1 som nummer
-- kolonne 2 som navn (hvis den findes)
-
-Eksempel:
+Example:
 
 ```csv
 nummer;navn
@@ -88,174 +77,151 @@ nummer;navn
 12346;Jonas Nielsen
 ```
 
-## Brug
+## Usage
 
-### 1) Tildel opgaver
+### Assign tasks
 
-```powershell
-python task-assigniator.py assign students.csv tasks
+```sh
+python3 task-assigninator.py assign students.csv tasks
 ```
 
-Bagudkompatibel form virker også:
+The backward-compatible command form is also supported:
 
-```powershell
-python task-assigniator.py students.csv tasks
+```sh
+python3 task-assigninator.py students.csv tasks
 ```
 
-### 2) Verificer audit
+### Verify an audit
 
-```powershell
-python task-assigniator.py verify tasks
+```sh
+python3 task-assigninator.py verify tasks
 ```
 
-Du kan også verificere en bestemt audit-fil direkte, f.eks. ved nytildeling:
+You can also verify a specific audit file, for example after a reassignment:
 
-```powershell
-python task-assigniator.py verify tasks\reassigned_tasks_audit.json
+```sh
+python3 task-assigninator.py verify tasks/reassigned_tasks_audit.json
 ```
 
-### 3) Tildel nye opgaver til reeksamen
+### Reassign tasks for a resit
 
-Brug en ny CSV med de studerende, der skal have en ny opgave, samt audit-filen fra den oprindelige tildeling:
+Use a new CSV containing the students who need a new task, together with the audit file from the original assignment:
 
-```powershell
-python task-assigniator.py reassign reexam_students.csv tasks tasks\assigned_tasks_audit.json
+```sh
+python3 task-assigninator.py reassign reexam_students.csv tasks tasks/assigned_tasks_audit.json
 ```
 
-I denne tilstand:
-- opgavepuljen skal være den samme som ved den oprindelige tildeling,
-- audit-filen fra første kørsel verificeres først,
-- hver studerende får en ny opgave fra samme pulje,
-- ingen studerende kan få den samme opgave, som de allerede har haft.
+In this mode:
+- the task pool must be the same as for the original assignment,
+- the original audit file is verified first,
+- each student receives a new task from the same pool, and
+- no student can receive the task they were assigned previously.
 
-Ved succes returneres en OK-meddelelse. Ved fejl returneres FAILED og exit-kode 2.
+Successful verification is reported as `OK`; failed verification is reported as `FAILED` and exits with status 2.
 
 ## Output
 
-Scriptet opretter følgende i opgavemappen:
+The script writes the following files to the tasks directory:
 
-- assigned_tasks.html
-	- HTML-tabel med Nummer, Navn og Opgave
-- assigned_tasks_audit.json
-	- audit-oplysninger om input, output og tildelinger
-	- indeholder HMAC-SHA256 signaturfelt
-- assigned_tasks_audit.sig
-	- signaturen i separat fil
+- `assigned_tasks.html` — an HTML table with student number, name, and task
+- `assigned_tasks_audit.json` — audit information about the input, output, and assignments, including an HMAC-SHA256 signature field
+- `assigned_tasks_audit.sig` — the signature in a separate file
 
-Ved `reassign` oprettes i stedet:
+For `reassign`, it writes instead:
 
-- reassigned_tasks.html
-	- HTML-tabel med nytildelingen
-- reassigned_tasks_audit.json
-	- audit-oplysninger om input, output, den nye tildeling og reference til den oprindelige audit-fil
-- reassigned_tasks_audit.sig
-	- signaturen i separat fil
+- `reassigned_tasks.html` — an HTML table with the new assignments
+- `reassigned_tasks_audit.json` — audit information about the input, output, new assignments, and reference to the original audit file
+- `reassigned_tasks_audit.sig` — the signature in a separate file
 
-## Sikkerhed og sporbarhed
+## Security and traceability
 
-- Studerendes nummer gemmes som SHA256-hash i audit-filen.
-- Audit-payload signeres med HMAC-SHA256 med nøglen fra TASK_ASSIGNMENT_AUDIT_KEY.
-- verify-kommandoen validerer både signatur i JSON og evt. .sig-fil.
+- Student numbers are stored as SHA-256 hashes in the audit file.
+- The audit payload is signed with HMAC-SHA256 using the key in `TASK_ASSIGNMENT_AUDIT_KEY`.
+- The `verify` command validates the signature in the JSON file and, when present, the `.sig` file.
 
-## Fejl du kan møde
+## Common errors
 
-- Task directory does not exist
-	- opgavemappen findes ikke
-- No task files found in directory
-	- opgavemappen er tom (efter filtrering)
-- Input CSV must contain a header and at least one student row
-	- CSV mangler data
-- Missing audit key. Set environment variable TASK_ASSIGNMENT_AUDIT_KEY.
-	- miljøvariablen er ikke sat
+- `Task directory does not exist` — the tasks directory cannot be found.
+- `No task files found in directory` — the tasks directory is empty after generated files are excluded.
+- `Input CSV must contain a header and at least one student row` — the CSV has no student data.
+- `Missing audit key. Set environment variable TASK_ASSIGNMENT_AUDIT_KEY.` — the required environment variable is not set.
 
-## Hurtig test
+## Quick manual check
 
-1. Opret en lille students.csv med 2-3 studerende.
-2. Opret en tasks-mappe med et par opgavefiler.
-3. Sæt TASK_ASSIGNMENT_AUDIT_KEY.
-4. Kør assign.
-5. Kør verify.
+1. Create a small synthetic `students.csv` with two or three students.
+2. Create a `tasks/` directory with a few task files.
+3. Set `TASK_ASSIGNMENT_AUDIT_KEY`.
+4. Run `assign`.
+5. Run `verify`.
 
-Hvis verify er OK, er audit-filen ikke blevet ændret siden generering.
+If verification reports `OK`, the audit file has not changed since it was generated.
 
-## Web-app (Flask)
+## Web API (Flask)
 
-Der er tilfojet en Flask REST API i filen `app.py`, som genbruger den eksisterende logik i `task-assigniator.py`.
+The existing Flask REST API is in `app.py` and reuses the logic in `task-assigninator.py`.
 
-API'en giver dig:
-- `POST /tasks` — upload af tasks som `.zip` (erstatter nuvaerende taskfiler)
-- `POST /assignments` — upload af CSV (+ evt. zip), korer assign
-- `POST /reassignments` — upload af CSV + audit JSON (+ evt. zip), korer reassign
-- `GET /files` — list tilgaengelige outputfiler med download-links
-- `GET /files/<filnavn>` — download en specifik outputfil
-- `GET /health` — liveness probe til container orchestration
+The API provides:
+- `POST /tasks` — upload tasks as a `.zip` file (replaces current task files)
+- `POST /assignments` — upload a CSV and optionally a ZIP file, then run assignment
+- `POST /reassignments` — upload a CSV, an audit JSON file, and optionally a ZIP file, then run reassignment
+- `GET /files` — list available output files with download links
+- `GET /files/<filename>` — download a specific output file
+- `GET /health` — liveness probe for container orchestration
 
-### Kør lokalt
+### Run locally
 
-PowerShell:
-
-```powershell
-.venv\Scripts\Activate.ps1
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
 pip install -r requirements.txt
-
-$env:TASK_ASSIGNMENT_AUDIT_KEY = "din-hemmelige-noegle"
-python app.py
+export TASK_ASSIGNMENT_AUDIT_KEY="your-secret-key"
+python3 app.py
 ```
 
-Åbn herefter:
+Then open `http://localhost:8000`.
 
-```text
-http://localhost:8000
-```
-
-Kald herefter API'et, fx med curl:
+Example API requests using `curl`:
 
 ```sh
 # Upload tasks
 curl -F "tasks_zip=@tasks.zip" http://localhost:8000/tasks
 
-# Tildel opgaver
+# Assign tasks
 curl -F "students_csv=@students.csv" http://localhost:8000/assignments
 
-# List outputfiler
+# List output files
 curl http://localhost:8000/files
 
-# Download
+# Download a file
 curl -OJ http://localhost:8000/files/assigned_tasks.html
 ```
 
-### Upload af tasks som ZIP (sikkerhed)
+### ZIP upload safety
 
-Ja, det kan gores sikkert, hvis man validerer ZIP-indholdet. Web-app'en validerer nu:
-- filtypen skal vaere `.zip`
-- max ZIP-storrelse: 20 MB
-- max antal filer: 500
-- blokerer usikre stier (fx `../` og absolute stier)
-- gemmer kun filer med sikre filnavne
-- overskriver eksisterende taskfiler (ikke output/audit-filer)
+The web API validates uploaded ZIP files:
+- the file must have a `.zip` extension,
+- the maximum ZIP size is 20 MB,
+- the maximum number of files is 500,
+- unsafe paths (such as `../` and absolute paths) are rejected,
+- only files with safe names are saved, and
+- existing task files are replaced, but output and audit files are preserved.
 
-Det reducerer risikoen markant. Som ekstra praksis bor du stadig kun acceptere ZIP-filer fra kilder, du stoler pa.
+These checks reduce risk. As an additional precaution, only accept ZIP files from trusted sources.
 
-## Kør i Docker container
+## Run the web API in Docker
 
-Byg image:
+Build the image:
 
-```powershell
-docker build -t task-assigniator-web .
+```sh
+docker build -t task-assigninator-web .
 ```
 
-Start container:
+Start the container:
 
-```powershell
-docker run --rm -p 8000:8000 -e TASK_ASSIGNMENT_AUDIT_KEY="din-hemmelige-noegle" task-assigniator-web
+```sh
+docker run --rm -p 8000:8000 -e TASK_ASSIGNMENT_AUDIT_KEY="your-secret-key" task-assigninator-web
 ```
 
-Åbn:
+Then open `http://localhost:8000`.
 
-```text
-http://localhost:8000
-```
-
-Bemærk:
-- Appen forventer en `tasks/` mappe i containeren med opgavefiler.
-- Download links henter filer fra `tasks/` (fx `assigned_tasks.html`, `assigned_tasks_audit.json`, `assigned_tasks_audit.sig`).
+The app expects a `tasks/` directory in the container with task files. Download links serve files from `tasks/`, such as `assigned_tasks.html`, `assigned_tasks_audit.json`, and `assigned_tasks_audit.sig`.

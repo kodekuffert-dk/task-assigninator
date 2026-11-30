@@ -492,10 +492,10 @@ def main():
             return
 
         print("Usage:")
-        print("  task-assigniator.py <students.csv> <tasks_folder>")
-        print("  task-assigniator.py assign <students.csv> <tasks_folder>")
-        print("  task-assigniator.py reassign <students.csv> <tasks_folder> <original_audit.json>")
-        print("  task-assigniator.py verify <tasks_folder|audit.json>")
+        print("  task-assigninator.py <students.csv> <tasks_folder>")
+        print("  task-assigninator.py assign <students.csv> <tasks_folder>")
+        print("  task-assigninator.py reassign <students.csv> <tasks_folder> <original_audit.json>")
+        print("  task-assigninator.py verify <tasks_folder|audit.json>")
         print("Environment variable required: TASK_ASSIGNMENT_AUDIT_KEY")
         sys.exit(1)
     except ValueError as error:

@@ -24,10 +24,10 @@ MAX_TASKS_FILE_COUNT = 500
 
 
 def load_assignment_module():
-    module_path = APP_ROOT / "task-assigniator.py"
-    spec = importlib.util.spec_from_file_location("task_assigniator_cli", module_path)
+    module_path = APP_ROOT / "task-assigninator.py"
+    spec = importlib.util.spec_from_file_location("task_assigninator_cli", module_path)
     if spec is None or spec.loader is None:
-        raise RuntimeError("Could not load task-assigniator.py module")
+        raise RuntimeError("Could not load task-assigninator.py module")
 
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -45,7 +45,7 @@ def handle_http_exception(error):
 
 
 def save_upload(file_storage, suffix):
-    temp_dir = Path(tempfile.gettempdir()) / "task-assigniator-uploads"
+    temp_dir = Path(tempfile.gettempdir()) / "task-assigninator-uploads"
     temp_dir.mkdir(parents=True, exist_ok=True)
 
     safe_name = secure_filename(file_storage.filename or "upload")
