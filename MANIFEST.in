@@ -1,0 +1,8 @@
+include README.md
+recursive-include src/task_assigninator *.py
+prune tests
+prune diffs
+prune tasks
+exclude AGENTS.md Dockerfile app.py requirements.txt requirements-dev.txt task-assigninator.py
+exclude students.csv reexam_students.csv
+global-exclude *.csv *.sig *.json *.html *.env

@@ -13,12 +13,74 @@ The script:
 
 ## Requirements
 
-- Python 3.9 or later (recommended)
-- No external packages for the standalone CLI
+- Python 3.12 or later for the standalone CLI package
+- No external runtime packages for the standalone CLI
 
 For the preserved web API:
 - Flask and Gunicorn (installed from `requirements.txt`)
 - Docker (if you want to run the API in a container)
+
+## Standalone CLI installation
+
+The installable standalone CLI requires Python 3.12 or later and has no third-party runtime dependencies.
+
+### Install from a local checkout
+
+From the project root, install the current checkout with `pipx`:
+
+```sh
+pipx install .
+```
+
+This installs the source currently present in that checkout, including local development changes.
+
+### Install from GitHub
+
+Install the code committed to the repository's default branch:
+
+```sh
+pipx install "git+https://github.com/kodekuffert-dk/task-assigninator.git"
+```
+
+This installs committed remote code; it does not include uncommitted changes in a local checkout.
+
+### Upgrade or uninstall
+
+```sh
+pipx upgrade task-assigninator
+pipx uninstall task-assigninator
+```
+
+### Developer setup
+
+Create an isolated environment, install the package with its development dependencies, and run the tests:
+
+```sh
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install -e ".[dev]"
+python -m pytest
+```
+
+`pyproject.toml` is the authoritative source of development dependencies. The `requirements-dev.txt` file is retained as a compatibility helper; from the project root, it delegates to the same development extra:
+
+```sh
+python -m pip install -r requirements-dev.txt
+```
+
+### Installed command syntax
+
+The installed `task-assigninator` command supports the existing modes and arguments:
+
+```sh
+task-assigninator assign students.csv tasks
+task-assigninator students.csv tasks
+task-assigninator reassign reexam_students.csv tasks tasks/assigned_tasks_audit.json
+task-assigninator verify tasks
+task-assigninator verify tasks/reassigned_tasks_audit.json
+```
+
+Set `TASK_ASSIGNMENT_AUDIT_KEY` before running assignment, reassignment, or verification as described in [Required environment variable](#required-environment-variable). The root-level `task-assigninator.py` wrapper remains available for direct execution from a source checkout without installation.
 
 ## Run tests
 
