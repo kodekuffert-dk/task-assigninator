@@ -1,0 +1,61 @@
+# PyCharm / JetBrains
+.idea/
+*.iml
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Python packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Static analysis and formatting
+.mypy_cache/
+.ruff_cache/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.bak
+*~
+
+# Local examination data and generated results
+/data/
+/results/
+
+# Generated assignment artifacts and local audit keys
+assigned_tasks.html
+assigned_tasks_audit.json
+assigned_tasks_audit.sig
+reassigned_tasks.html
+reassigned_tasks_audit.json
+reassigned_tasks_audit.sig
+audit.key
+*.key
+.task-assigninator-*/
+
+# Iteration review packages
+/diffs/

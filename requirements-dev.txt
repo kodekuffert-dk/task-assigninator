@@ -1,0 +1,2 @@
+# Compatibility helper; pyproject.toml is the authoritative dependency source.
+-e .[dev]

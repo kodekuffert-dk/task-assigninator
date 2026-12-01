@@ -1,5 +1,5 @@
-import importlib.util
 import os
+import sys
 import tempfile
 import uuid
 import zipfile
@@ -10,7 +10,13 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.utils import secure_filename
 
 APP_ROOT = Path(__file__).resolve().parent
-TASKS_DIR = (APP_ROOT / os.getenv("TASKS_DIR", "tasks")).resolve()
+SOURCE_ROOT = APP_ROOT / "src"
+if str(SOURCE_ROOT) not in sys.path:
+    sys.path.insert(0, str(SOURCE_ROOT))
+
+from task_assigninator.core import assign_tasks, reassign_tasks
+
+TASKS_DIR = (APP_ROOT / os.getenv("TASKS_DIR", "assignments")).resolve()
 ALLOWED_DOWNLOADS = {
     "assigned_tasks.html",
     "assigned_tasks_audit.json",
@@ -23,19 +29,6 @@ MAX_TASKS_ZIP_SIZE_BYTES = 20 * 1024 * 1024
 MAX_TASKS_FILE_COUNT = 500
 
 
-def load_assignment_module():
-    module_path = APP_ROOT / "task-assigniator.py"
-    spec = importlib.util.spec_from_file_location("task_assigniator_cli", module_path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError("Could not load task-assigniator.py module")
-
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-assignment_module = load_assignment_module()
-
 app = Flask(__name__)
 
 
@@ -45,7 +38,7 @@ def handle_http_exception(error):
 
 
 def save_upload(file_storage, suffix):
-    temp_dir = Path(tempfile.gettempdir()) / "task-assigniator-uploads"
+    temp_dir = Path(tempfile.gettempdir()) / "task-assigninator-uploads"
     temp_dir.mkdir(parents=True, exist_ok=True)
 
     safe_name = secure_filename(file_storage.filename or "upload")
@@ -203,7 +196,7 @@ def create_assignment():
 
     students_csv_path = save_upload(students_file, ".csv")
     try:
-        assignment_module.assign_tasks(str(students_csv_path), str(TASKS_DIR))
+        assign_tasks(str(students_csv_path), str(TASKS_DIR))
     except ValueError as error:
         return jsonify({"error": str(error)}), 422
 
@@ -245,7 +238,7 @@ def create_reassignment():
     students_csv_path = save_upload(students_file, ".csv")
     source_audit_path = save_upload(source_audit_file, ".json")
     try:
-        assignment_module.reassign_tasks(
+        reassign_tasks(
             str(students_csv_path),
             str(TASKS_DIR),
             str(source_audit_path),
