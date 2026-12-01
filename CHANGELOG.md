@@ -4,7 +4,7 @@ All notable changes to Task Assigninator will be documented here. This changelog
 
 ## [1.0.0] - 2026-12-01
 
-First stable release preparation; not yet published.
+First stable release of Task Assigninator as a standalone, installable Python CLI application.
 
 ### Added
 
