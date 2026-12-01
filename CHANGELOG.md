@@ -2,7 +2,7 @@
 
 All notable changes to Task Assigninator will be documented here. This changelog does not treat intermediate development iterations as published releases.
 
-## [1.0.0] - Unreleased
+## [1.0.0] - 2026-12-01
 
 First stable release preparation; not yet published.
 
