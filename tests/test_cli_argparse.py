@@ -54,9 +54,24 @@ def write_synthetic_inputs(tmp_path):
 
 def test_subcommand_help_succeeds_without_audit_key(tmp_path):
     expected_help = {
-        "assign": ("--students", "--tasks", "--output", "--force"),
-        "reassign": ("--students", "--tasks", "--audit", "--output", "--force"),
-        "verify": ("DIRECTORY_OR_JSON",),
+        "assign": ("--students", "--tasks", "--output", "--force", "--key-file"),
+        "reassign": (
+            "--students",
+            "--tasks",
+            "--audit",
+            "--output",
+            "--force",
+            "--key-file",
+        ),
+        "verify": (
+            "DIRECTORY_OR_JSON",
+            "--key-file",
+            "--students",
+            "--tasks",
+            "--html",
+            "--source-audit",
+        ),
+        "init-key": ("--key-file",),
     }
     for command, expected_items in expected_help.items():
         result = run_cli(tmp_path, command, "--help", audit_key=None)
@@ -73,6 +88,127 @@ def test_version_succeeds_from_source_checkout_without_audit_key(tmp_path):
     assert result.returncode == 0
     assert result.stdout == "task-assigninator 0.1.0\n"
     assert result.stderr == ""
+
+
+def test_key_file_end_to_end_cli_smoke(tmp_path):
+    students_csv, tasks_dir = write_synthetic_inputs(tmp_path)
+    key_path = tmp_path / "smoke.key"
+    key_created = run_cli(tmp_path, "init-key", "--key-file", key_path, audit_key=None)
+    assert key_created.returncode == 0, key_created.stderr
+    assert str(key_path) in key_created.stdout
+    assert key_path.read_text(encoding="utf-8").strip() not in key_created.stdout
+
+    ordinary_output = tmp_path / "ordinary results"
+    assigned = run_cli(
+        tmp_path,
+        "assign",
+        "--students",
+        students_csv,
+        "--tasks",
+        tasks_dir,
+        "--output",
+        ordinary_output,
+        "--key-file",
+        key_path,
+        audit_key=None,
+    )
+    assert assigned.returncode == 0, assigned.stderr
+    original_audit = ordinary_output / "assigned_tasks_audit.json"
+    ordinary_html = ordinary_output / "assigned_tasks.html"
+    assert original_audit.is_file() and ordinary_html.is_file()
+
+    ordinary_verified = run_cli(
+        tmp_path,
+        "verify",
+        original_audit,
+        "--key-file",
+        key_path,
+        "--students",
+        students_csv,
+        "--tasks",
+        tasks_dir,
+        "--html",
+        ordinary_html,
+        audit_key=None,
+    )
+    assert ordinary_verified.returncode == 0, ordinary_verified.stderr
+    assert "artifact integrity verified for: CSV, tasks, HTML" in ordinary_verified.stdout
+
+    reexam_csv = tmp_path / "reexam students.csv"
+    reexam_csv.write_bytes(students_csv.read_bytes())
+    reassignment_output = tmp_path / "reassignment results"
+    reassigned = run_cli(
+        tmp_path,
+        "reassign",
+        "--students",
+        reexam_csv,
+        "--tasks",
+        tasks_dir,
+        "--audit",
+        original_audit,
+        "--output",
+        reassignment_output,
+        "--key-file",
+        key_path,
+        audit_key=None,
+    )
+    assert reassigned.returncode == 0, reassigned.stderr
+
+    reassignment_audit = reassignment_output / "reassigned_tasks_audit.json"
+    reassignment_html = reassignment_output / "reassigned_tasks.html"
+    reassignment_verified = run_cli(
+        tmp_path,
+        "verify",
+        reassignment_audit,
+        "--key-file",
+        key_path,
+        "--students",
+        reexam_csv,
+        "--tasks",
+        tasks_dir,
+        "--html",
+        reassignment_html,
+        "--source-audit",
+        original_audit,
+        audit_key=None,
+    )
+    assert reassignment_verified.returncode == 0, reassignment_verified.stderr
+    assert "artifact integrity verified for: CSV, tasks, HTML, source audit" in reassignment_verified.stdout
+
+
+def test_key_output_collision_is_operational_cli_error(tmp_path):
+    students_csv, tasks_dir = write_synthetic_inputs(tmp_path)
+    output_dir = tmp_path / "protected results"
+    output_dir.mkdir()
+    key_path = output_dir / "assigned_tasks.html"
+    key_bytes = b"pytest-only-audit-key\n"
+    key_path.write_bytes(key_bytes)
+    audit_path = output_dir / "assigned_tasks_audit.json"
+    signature_path = output_dir / "assigned_tasks_audit.sig"
+    audit_path.write_bytes(b"existing audit bytes")
+    signature_path.write_bytes(b"existing signature bytes")
+
+    result = run_cli(
+        tmp_path,
+        "assign",
+        "--students",
+        students_csv,
+        "--tasks",
+        tasks_dir,
+        "--output",
+        output_dir,
+        "--force",
+        "--key-file",
+        key_path,
+    )
+
+    assert result.returncode == 1
+    assert "collides with an input file" in result.stderr
+    assert "pytest-only-audit-key" not in result.stderr
+    assert result.stdout == ""
+    assert key_path.read_bytes() == key_bytes
+    assert audit_path.read_bytes() == b"existing audit bytes"
+    assert signature_path.read_bytes() == b"existing signature bytes"
 
 
 def test_source_version_fallback_reads_project_metadata():

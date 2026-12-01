@@ -7,6 +7,7 @@ from pathlib import Path
 from .core import (
     ASSIGN_OUTPUT_AUDIT,
     assign_tasks,
+    create_audit_key_file,
     reassign_tasks,
     verify_audit_file,
 )
@@ -21,12 +22,16 @@ def get_version():
             return tomllib.load(file)["project"]["version"]
 
 
-def run_assign_mode(base_filename, tasks_dir, output_dir=None, force=False):
+def run_assign_mode(base_filename, tasks_dir, output_dir=None, force=False, key_file=None):
     if not base_filename.lower().endswith('.csv'):
         raise ValueError("Input file must be a .csv file")
 
     output_path, audit_path, sig_path, all_task_counts = assign_tasks(
-        base_filename, tasks_dir, output_dir=output_dir, force=force
+        base_filename,
+        tasks_dir,
+        output_dir=output_dir,
+        force=force,
+        key_file=key_file,
     )
     print(f"Assigned tasks to students: {output_path}")
     print(f"Audit trail written to: {audit_path}")
@@ -37,7 +42,12 @@ def run_assign_mode(base_filename, tasks_dir, output_dir=None, force=False):
 
 
 def run_reassign_mode(
-    base_filename, tasks_dir, source_audit_filename, output_dir=None, force=False
+    base_filename,
+    tasks_dir,
+    source_audit_filename,
+    output_dir=None,
+    force=False,
+    key_file=None,
 ):
     if not base_filename.lower().endswith('.csv'):
         raise ValueError("Input file must be a .csv file")
@@ -51,6 +61,7 @@ def run_reassign_mode(
         source_audit_filename,
         output_dir=output_dir,
         force=force,
+        key_file=key_file,
     )
     print(f"Reassigned tasks to students: {output_path}")
     print(f"Audit trail written to: {audit_path}")
@@ -60,7 +71,14 @@ def run_reassign_mode(
         print(f"- {task_name}: {count}")
 
 
-def run_verify_mode(audit_target):
+def run_verify_mode(
+    audit_target,
+    key_file=None,
+    students_path=None,
+    tasks_dir=None,
+    html_path=None,
+    source_audit_path=None,
+):
     audit_target_path = Path(audit_target).resolve()
     audit_path = audit_target_path
     if audit_target_path.is_dir():
@@ -69,8 +87,20 @@ def run_verify_mode(audit_target):
     if not audit_path.exists():
         raise ValueError(f"Audit file not found: {audit_path}")
 
-    is_valid, message = verify_audit_file(audit_path)
+    is_valid, message = verify_audit_file(
+        audit_path,
+        key_file=key_file,
+        students_path=students_path,
+        tasks_dir=tasks_dir,
+        html_path=html_path,
+        source_audit_path=source_audit_path,
+    )
     if is_valid:
+        if all(
+            artifact is None
+            for artifact in (students_path, tasks_dir, html_path, source_audit_path)
+        ):
+            message += "; artifact integrity not checked (CSV, tasks, HTML, and source audit)"
         print(f"OK: {message}")
         return 0
 
@@ -194,7 +224,33 @@ def _build_parser():
         metavar="DIRECTORY_OR_JSON",
         help="task directory or audit JSON file to verify",
     )
-    return parser, assign_parser, reassign_parser
+    for subcommand_parser in (assign_parser, reassign_parser, verify_parser):
+        subcommand_parser.add_argument(
+            "--key-file",
+            metavar="FILE",
+            help="audit key file (overrides the environment and default key file)",
+        )
+
+    verify_parser.add_argument("--students", metavar="FILE", help="CSV file to verify")
+    verify_parser.add_argument(
+        "--tasks", metavar="DIRECTORY", help="task directory to verify"
+    )
+    verify_parser.add_argument("--html", metavar="FILE", help="HTML report to verify")
+    verify_parser.add_argument(
+        "--source-audit", metavar="FILE", help="source audit file to verify"
+    )
+
+    init_key_parser = subparsers.add_parser(
+        "init-key",
+        help="create a private audit key file",
+        description="Create a new owner-only audit key without replacing an existing key.",
+    )
+    init_key_parser.add_argument(
+        "--key-file",
+        metavar="FILE",
+        help="path for the new key (default: local Task Assigninator configuration)",
+    )
+    return parser, assign_parser, reassign_parser, verify_parser
 
 
 def _resolve_assignment_arguments(parser, positional, options, labels):
@@ -213,7 +269,7 @@ def _resolve_assignment_arguments(parser, positional, options, labels):
 
 
 def main(argv=None):
-    parser, assign_parser, reassign_parser = _build_parser()
+    parser, assign_parser, reassign_parser, verify_parser = _build_parser()
     arguments = list(sys.argv[1:] if argv is None else argv)
 
     # Preserve the original shorthand: task-assigninator students.csv tasks.
@@ -222,6 +278,11 @@ def main(argv=None):
 
     parsed = parser.parse_args(arguments)
     try:
+        if parsed.command == "init-key":
+            key_path = create_audit_key_file(parsed.key_file)
+            print(f"Audit key created: {key_path}")
+            return 0
+
         if parsed.command == "assign":
             students, tasks = _resolve_assignment_arguments(
                 assign_parser,
@@ -229,7 +290,9 @@ def main(argv=None):
                 (parsed.students_option, parsed.tasks_option),
                 ("student CSV file", "task directory"),
             )
-            run_assign_mode(students, tasks, parsed.output, parsed.force)
+            run_assign_mode(
+                students, tasks, parsed.output, parsed.force, parsed.key_file
+            )
             return 0
 
         if parsed.command == "reassign":
@@ -243,10 +306,25 @@ def main(argv=None):
                 (parsed.students_option, parsed.tasks_option, parsed.audit_option),
                 ("student CSV file", "task directory", "original audit JSON file"),
             )
-            run_reassign_mode(students, tasks, audit, parsed.output, parsed.force)
+            run_reassign_mode(
+                students,
+                tasks,
+                audit,
+                parsed.output,
+                parsed.force,
+                parsed.key_file,
+            )
             return 0
 
-        return run_verify_mode(parsed.audit_target)
+        if parsed.command == "verify":
+            return run_verify_mode(
+                parsed.audit_target,
+                key_file=parsed.key_file,
+                students_path=parsed.students,
+                tasks_dir=parsed.tasks,
+                html_path=parsed.html,
+                source_audit_path=parsed.source_audit,
+            )
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 1

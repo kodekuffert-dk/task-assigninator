@@ -1,11 +1,13 @@
 import csv
-import secrets
+import io
 import html
 import json
 import hashlib
 import hmac
 import os
+import secrets
 import shutil
+import stat
 import tempfile
 from datetime import datetime, timezone
 from collections import Counter
@@ -25,7 +27,7 @@ class _OutputPublicationError(OSError):
 
 
 # Reads task files from a directory and returns their filenames.
-def load_task_filenames(tasks_dir):
+def load_task_filenames(tasks_dir, allow_empty=False):
     task_dir_path = Path(tasks_dir)
     if not task_dir_path.exists() or not task_dir_path.is_dir():
         raise ValueError(f"Task directory does not exist: {tasks_dir}")
@@ -43,7 +45,7 @@ def load_task_filenames(tasks_dir):
             f"{Path(REASSIGN_OUTPUT_AUDIT).stem}.sig",
         }
     ]
-    if not task_files:
+    if not task_files and not allow_empty:
         raise ValueError(f"No task files found in directory: {tasks_dir}")
 
     return task_files
@@ -103,12 +105,14 @@ def find_column_index(headers, keywords, fallback_index):
     return fallback_index
 
 
-def read_csv_rows(csv_path):
+def read_csv_rows(csv_path, content_bytes=None):
+    if content_bytes is None:
+        content_bytes = Path(csv_path).read_bytes()
     for encoding in ("utf-8-sig", "utf-8", "cp1252"):
         try:
-            with open(csv_path, mode='r', newline='', encoding=encoding) as file:
-                reader = csv.reader(file, delimiter=';')
-                return list(reader)
+            contents = content_bytes.decode(encoding)
+            reader = csv.reader(io.StringIO(contents, newline=""), delimiter=';')
+            return list(reader)
         except UnicodeDecodeError:
             continue
 
@@ -123,17 +127,136 @@ def sha256_file(file_path):
     return digest.hexdigest()
 
 
+def _sha256_bytes(content):
+    return hashlib.sha256(content).hexdigest()
+
+
 def sha256_text(value):
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-def get_audit_hmac_key():
+def _default_audit_key_path():
+    xdg_config_home = os.getenv("XDG_CONFIG_HOME")
+    if xdg_config_home and Path(xdg_config_home).is_absolute():
+        return Path(xdg_config_home) / "task-assigninator" / "audit.key"
+    return Path.home() / ".config" / "task-assigninator" / "audit.key"
+
+
+def _read_audit_key_file(key_path):
+    key_path = Path(key_path).expanduser()
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(key_path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise ValueError(f"Audit key file is not a regular file: {key_path}")
+        with os.fdopen(descriptor, "rb") as key_file:
+            descriptor = -1
+            content = key_file.read()
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+
+    try:
+        key_text = content.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ValueError(f"Audit key file is not valid UTF-8: {key_path}") from error
+
+    if key_text.endswith("\r\n"):
+        key_text = key_text[:-2]
+    elif key_text.endswith("\n"):
+        key_text = key_text[:-1]
+    if not key_text:
+        raise ValueError(f"Audit key file is empty: {key_path}")
+    return key_text.encode("utf-8")
+
+
+def _resolve_audit_key(key_file=None):
+    if key_file is not None:
+        key_path = Path(key_file).expanduser()
+        return _read_audit_key_file(key_path), key_path.resolve()
+
     key = os.getenv("TASK_ASSIGNMENT_AUDIT_KEY")
-    if not key:
+    if key is not None:
+        if not key:
+            raise ValueError(
+                "Missing audit key. Set environment variable TASK_ASSIGNMENT_AUDIT_KEY."
+            )
+        return key.encode("utf-8"), None
+
+    default_key_path = _default_audit_key_path()
+    try:
+        return _read_audit_key_file(default_key_path), default_key_path.resolve()
+    except FileNotFoundError as error:
         raise ValueError(
-            "Missing audit key. Set environment variable TASK_ASSIGNMENT_AUDIT_KEY."
-        )
-    return key.encode("utf-8")
+            "Missing audit key. Set environment variable TASK_ASSIGNMENT_AUDIT_KEY "
+            f"or create key file: {default_key_path}"
+        ) from error
+
+
+def get_audit_hmac_key(key_file=None):
+    return _resolve_audit_key(key_file)[0]
+
+
+def _validate_key_not_in_task_pool(key_path, tasks_path, task_files):
+    if key_path is None:
+        return
+    for task in task_files:
+        task_path = tasks_path / task
+        try:
+            matches_key = task_path.resolve() == key_path or os.path.samefile(
+                task_path, key_path
+            )
+        except OSError:
+            matches_key = task_path.resolve() == key_path
+        if matches_key:
+            raise ValueError(
+                "Selected audit key file cannot be included among examination tasks"
+            )
+
+
+def _create_private_directories(directory):
+    directory = Path(os.path.abspath(directory))
+    parts = directory.parts
+    current = Path(parts[0])
+    for part in parts[1:]:
+        current = current / part
+        try:
+            current.mkdir(mode=0o700)
+            current.chmod(0o700)
+        except FileExistsError:
+            try:
+                mode = current.lstat().st_mode
+            except OSError:
+                raise
+            if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode):
+                raise ValueError(f"Unsafe audit key directory: {current}")
+
+
+def create_audit_key_file(key_file=None):
+    key_path = (
+        _default_audit_key_path() if key_file is None else Path(key_file).expanduser()
+    )
+    key_path = Path(os.path.abspath(key_path))
+    _create_private_directories(key_path.parent)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(key_path, flags, 0o600)
+    try:
+        os.fchmod(descriptor, 0o600)
+        key_content = secrets.token_bytes(32).hex().encode("ascii") + b"\n"
+        with os.fdopen(descriptor, "wb") as key_file_handle:
+            descriptor = -1
+            key_file_handle.write(key_content)
+            key_file_handle.flush()
+            os.fsync(key_file_handle.fileno())
+    except Exception:
+        if descriptor >= 0:
+            os.close(descriptor)
+        try:
+            key_path.unlink()
+        except OSError:
+            pass
+        raise
+    return key_path
 
 
 def canonical_json(data):
@@ -147,15 +270,16 @@ def sign_audit_payload(audit_payload, key_bytes):
     return hmac.new(key_bytes, message, hashlib.sha256).hexdigest()
 
 
-def verify_audit_file(audit_path):
-    key_bytes = get_audit_hmac_key()
-
-    with open(audit_path, mode='r', encoding='utf-8-sig') as file:
-        audit_payload = json.load(file)
-
+def _verify_audit_payload(audit_payload, audit_path, key_bytes):
+    if not isinstance(audit_payload, dict):
+        return False, "Audit JSON payload is not an object"
     signature_in_file = audit_payload.get("audit_hmac_sha256", "")
-    if not signature_in_file:
-        return False, "Missing audit_hmac_sha256 in audit file"
+    if (
+        not isinstance(signature_in_file, str)
+        or not signature_in_file
+        or not signature_in_file.isascii()
+    ):
+        return False, "Missing or malformed audit_hmac_sha256 in audit file"
 
     expected_signature = sign_audit_payload(audit_payload, key_bytes)
     if not hmac.compare_digest(signature_in_file, expected_signature):
@@ -165,14 +289,142 @@ def verify_audit_file(audit_path):
     if sig_path.exists():
         with open(sig_path, mode='r', encoding='utf-8-sig') as file:
             signature_in_sig_file = file.read().strip()
+        if not signature_in_sig_file.isascii():
+            return False, "Malformed signature file"
         if not hmac.compare_digest(signature_in_sig_file, expected_signature):
             return False, "Signature file mismatch"
 
     return True, "Audit signature verified"
 
 
-def load_students_from_csv(input_csv_path):
-    lines = read_csv_rows(input_csv_path)
+def _verify_artifacts(audit_payload, students_path, tasks_dir, html_path, source_audit_path):
+    checked = []
+
+    def required(mapping, key, field_name):
+        if not isinstance(mapping, dict) or key not in mapping:
+            return None, f"Missing required audit field: {field_name}"
+        return mapping[key], None
+
+    if students_path is not None:
+        input_metadata = audit_payload.get("input")
+        expected_hash, error = required(input_metadata, "csv_sha256", "input.csv_sha256")
+        if error:
+            return False, error
+        actual_hash = _sha256_bytes(Path(students_path).read_bytes())
+        if actual_hash != expected_hash:
+            return False, "CSV artifact hash mismatch"
+        checked.append("CSV")
+
+    if tasks_dir is not None:
+        input_metadata = audit_payload.get("input")
+        expected_hashes, error = required(
+            input_metadata, "task_files_sha256", "input.task_files_sha256"
+        )
+        if error:
+            return False, error
+        if not isinstance(expected_hashes, dict):
+            return False, "Malformed audit field: input.task_files_sha256 must be an object"
+        for filename, digest in expected_hashes.items():
+            if (
+                not isinstance(filename, str)
+                or not filename
+                or filename in {".", ".."}
+                or "/" in filename
+                or "\\" in filename
+                or "\x00" in filename
+            ):
+                return False, f"Unsafe task filename reference in audit: {filename!r}"
+            if (
+                not isinstance(digest, str)
+                or len(digest) != 64
+                or any(character not in "0123456789abcdef" for character in digest)
+            ):
+                return False, f"Malformed task hash in audit for filename: {filename!r}"
+        task_names = load_task_filenames(tasks_dir, allow_empty=True)
+        current_hashes = {
+            name: sha256_file(Path(tasks_dir) / name)
+            for name in sorted(task_names)
+        }
+        missing = sorted(set(expected_hashes) - set(current_hashes))
+        unexpected = sorted(set(current_hashes) - set(expected_hashes))
+        if missing or unexpected:
+            details = []
+            if missing:
+                details.append(f"missing task files: {', '.join(missing)}")
+            if unexpected:
+                details.append(f"unexpected task files: {', '.join(unexpected)}")
+            return False, "Task artifact set mismatch (" + "; ".join(details) + ")"
+        changed = sorted(
+            name for name, digest in current_hashes.items() if expected_hashes[name] != digest
+        )
+        if changed:
+            return False, f"Task artifact hash mismatch: {', '.join(changed)}"
+        checked.append("tasks")
+
+    if html_path is not None:
+        output_metadata = audit_payload.get("output")
+        expected_hash, error = required(
+            output_metadata,
+            "assigned_tasks_html_sha256",
+            "output.assigned_tasks_html_sha256",
+        )
+        if error:
+            return False, error
+        if sha256_file(html_path) != expected_hash:
+            return False, "HTML artifact hash mismatch"
+        checked.append("HTML")
+
+    if source_audit_path is not None:
+        source_metadata = audit_payload.get("source_assignment")
+        expected_hash, error = required(
+            source_metadata,
+            "audit_file_sha256",
+            "source_assignment.audit_file_sha256",
+        )
+        if error:
+            return False, error
+        if _sha256_bytes(Path(source_audit_path).read_bytes()) != expected_hash:
+            return False, "Source audit artifact hash mismatch"
+        checked.append("source audit")
+
+    unchecked = [name for name in ("CSV", "tasks", "HTML", "source audit") if name not in checked]
+    if checked:
+        message = "Audit signature verified; artifact integrity verified for: " + ", ".join(checked)
+    else:
+        message = "Audit signature verified"
+    if unchecked and checked:
+        message += "; not checked: " + ", ".join(unchecked)
+    return True, message
+
+
+def verify_audit_file(
+    audit_path,
+    key_bytes=None,
+    students_path=None,
+    tasks_dir=None,
+    html_path=None,
+    source_audit_path=None,
+    key_file=None,
+):
+    audit_path = Path(audit_path)
+    if key_bytes is None:
+        key_bytes, _ = _resolve_audit_key(key_file)
+    audit_bytes = Path(audit_path).read_bytes()
+    try:
+        audit_payload = json.loads(audit_bytes.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return False, "Malformed audit JSON"
+
+    is_valid, message = _verify_audit_payload(audit_payload, audit_path, key_bytes)
+    if not is_valid:
+        return is_valid, message
+    return _verify_artifacts(
+        audit_payload, students_path, tasks_dir, html_path, source_audit_path
+    )
+
+
+def load_students_from_csv(input_csv_path, content_bytes=None):
+    lines = read_csv_rows(input_csv_path, content_bytes=content_bytes)
 
     if len(lines) <= 1:
         raise ValueError("Input CSV must contain a header and at least one student row")
@@ -195,6 +447,8 @@ def load_students_from_csv(input_csv_path):
         student_name = line[name_index].strip() if name_index < len(line) else ""
         if not student_number and not student_name:
             continue
+        if not student_number:
+            raise ValueError("Student number cannot be empty or whitespace-only")
 
         student_rows.append({
             "student_number": student_number,
@@ -271,8 +525,23 @@ def write_assignments_html(output_path, title, student_rows, assigned_tasks):
         "</html>",
     ])
 
-    with open(output_path, mode='w', encoding='utf-8-sig', newline='') as file:
+    with _open_private_output(output_path, encoding="utf-8-sig", newline="") as file:
         file.write("\n".join(html_lines) + "\n")
+
+
+def _open_private_output(output_path, encoding, newline):
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(output_path, flags, 0o600)
+    try:
+        os.fchmod(descriptor, 0o600)
+        return os.fdopen(descriptor, "w", encoding=encoding, newline=newline)
+    except Exception:
+        os.close(descriptor)
+        try:
+            Path(output_path).unlink()
+        except OSError:
+            pass
+        raise
 
 
 def write_audit_log(
@@ -286,13 +555,19 @@ def write_audit_log(
     mode="assign",
     source_audit_path=None,
     source_audit_payload=None,
+    key_bytes=None,
+    input_csv_bytes=None,
+    task_file_hashes=None,
+    source_audit_bytes=None,
 ):
-    key_bytes = get_audit_hmac_key()
+    if key_bytes is None:
+        key_bytes = get_audit_hmac_key()
 
-    task_file_hashes = {
-        task: sha256_file(tasks_path / task)
-        for task in sorted(task_files)
-    }
+    if task_file_hashes is None:
+        task_file_hashes = {
+            task: sha256_file(tasks_path / task)
+            for task in sorted(task_files)
+        }
 
     assignment_digest = hashlib.sha256(
         json.dumps(student_assignments, ensure_ascii=False, sort_keys=True).encode("utf-8")
@@ -304,7 +579,11 @@ def write_audit_log(
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "input": {
             "csv_file": input_csv_path.name,
-            "csv_sha256": sha256_file(input_csv_path),
+            "csv_sha256": (
+                _sha256_bytes(input_csv_bytes)
+                if input_csv_bytes is not None
+                else sha256_file(input_csv_path)
+            ),
             "tasks_folder": tasks_path.name,
             "task_files_sha256": task_file_hashes,
         },
@@ -326,19 +605,23 @@ def write_audit_log(
     if source_audit_path and source_audit_payload:
         audit_payload["source_assignment"] = {
             "audit_file": source_audit_path.name,
-            "audit_file_sha256": sha256_file(source_audit_path),
+            "audit_file_sha256": (
+                _sha256_bytes(source_audit_bytes)
+                if source_audit_bytes is not None
+                else sha256_file(source_audit_path)
+            ),
             "assignment_list_sha256": source_audit_payload.get("summary", {}).get("assignment_list_sha256"),
         }
 
     audit_signature = sign_audit_payload(audit_payload, key_bytes)
     audit_payload["audit_hmac_sha256"] = audit_signature
 
-    with open(audit_path, mode='w', encoding='utf-8-sig', newline='') as file:
+    with _open_private_output(audit_path, encoding="utf-8-sig", newline="") as file:
         json.dump(audit_payload, file, ensure_ascii=False, indent=2)
         file.write("\n")
 
     sig_path = audit_path.with_suffix(".sig")
-    with open(sig_path, mode='w', encoding='utf-8-sig', newline='') as file:
+    with _open_private_output(sig_path, encoding="utf-8-sig", newline="") as file:
         file.write(audit_signature + "\n")
 
     return sig_path
@@ -442,6 +725,11 @@ def _write_and_publish_outputs(
     mode="assign",
     source_audit_path=None,
     source_audit_payload=None,
+    key_bytes=None,
+    input_csv_bytes=None,
+    task_file_hashes=None,
+    source_audit_bytes=None,
+    operation_name="assignment",
 ):
     _validate_output_targets(output_paths, force, input_paths)
 
@@ -467,10 +755,15 @@ def _write_and_publish_outputs(
             mode=mode,
             source_audit_path=source_audit_path,
             source_audit_payload=source_audit_payload,
+            key_bytes=key_bytes,
+            input_csv_bytes=input_csv_bytes,
+            task_file_hashes=task_file_hashes,
+            source_audit_bytes=source_audit_bytes,
         )
         if not all(path.is_file() for path in staged_paths):
             raise OSError("Staged output set is incomplete")
 
+        _validate_task_snapshot(tasks_path, task_file_hashes, operation_name)
         _validate_output_targets(output_paths, force, input_paths)
         _publish_output_files(staged_paths, output_paths, force, staging_dir)
     except _OutputPublicationError as error:
@@ -481,17 +774,37 @@ def _write_and_publish_outputs(
             shutil.rmtree(staging_dir)
 
 
-def assign_tasks(input_filename, tasks_dir, output_dir=None, force=False):
+def _snapshot_task_files(tasks_path, task_files):
+    return {
+        task: sha256_file(tasks_path / task)
+        for task in sorted(task_files)
+    }
+
+
+def _validate_task_snapshot(tasks_path, expected_hashes, operation_name):
+    try:
+        current_task_files = load_task_filenames(tasks_path)
+        current_hashes = _snapshot_task_files(tasks_path, current_task_files)
+    except (OSError, ValueError) as error:
+        raise ValueError(f"Task files changed during {operation_name}") from error
+    if current_hashes != expected_hashes:
+        raise ValueError(f"Task files changed during {operation_name}")
+
+
+def assign_tasks(input_filename, tasks_dir, output_dir=None, force=False, key_file=None):
     task_files = load_task_filenames(tasks_dir)
     tasks_path = Path(tasks_dir).resolve()
     input_csv_path = Path(input_filename).resolve()
+    input_csv_bytes = input_csv_path.read_bytes()
 
-    student_rows = load_students_from_csv(input_csv_path)
+    student_rows = load_students_from_csv(input_csv_path, content_bytes=input_csv_bytes)
     seen_student_hashes = set()
     for student_row in student_rows:
         _validate_unique_student_number(student_row, seen_student_hashes, "assignment")
 
-    get_audit_hmac_key()
+    key_bytes, key_path = _resolve_audit_key(key_file)
+    _validate_key_not_in_task_pool(key_path, tasks_path, task_files)
+    task_file_hashes = _snapshot_task_files(tasks_path, task_files)
     output_directory = _prepare_output_directory(output_dir, tasks_path)
     output_paths = [
         output_directory / ASSIGN_OUTPUT_HTML,
@@ -499,6 +812,8 @@ def assign_tasks(input_filename, tasks_dir, output_dir=None, force=False):
         output_directory / f"{Path(ASSIGN_OUTPUT_AUDIT).stem}.sig",
     ]
     input_paths = [input_csv_path, *(tasks_path / task for task in task_files)]
+    if key_path is not None:
+        input_paths.append(key_path)
 
     assignments = generate_assignments(len(student_rows), task_files)
     student_assignments = build_student_assignments(student_rows, assignments)
@@ -519,13 +834,21 @@ def assign_tasks(input_filename, tasks_dir, output_dir=None, force=False):
         task_files,
         all_task_counts,
         student_assignments,
+        key_bytes=key_bytes,
+        input_csv_bytes=input_csv_bytes,
+        task_file_hashes=task_file_hashes,
     )
 
     return output_paths[0], output_paths[1], output_paths[2], all_task_counts
 
 
 def reassign_tasks(
-    input_filename, tasks_dir, source_audit_filename, output_dir=None, force=False
+    input_filename,
+    tasks_dir,
+    source_audit_filename,
+    output_dir=None,
+    force=False,
+    key_file=None,
 ):
     task_files = load_task_filenames(tasks_dir)
     tasks_path = Path(tasks_dir).resolve()
@@ -535,15 +858,23 @@ def reassign_tasks(
     if not source_audit_path.exists():
         raise ValueError(f"Audit file not found: {source_audit_path}")
 
-    is_valid, message = verify_audit_file(source_audit_path)
+    key_bytes, key_path = _resolve_audit_key(key_file)
+    _validate_key_not_in_task_pool(key_path, tasks_path, task_files)
+    source_audit_bytes = source_audit_path.read_bytes()
+    try:
+        source_audit_payload = json.loads(source_audit_bytes.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError("Source audit file is invalid: Malformed audit JSON") from error
+
+    is_valid, message = _verify_audit_payload(
+        source_audit_payload, source_audit_path, key_bytes
+    )
     if not is_valid:
         raise ValueError(f"Source audit file is invalid: {message}")
 
-    with open(source_audit_path, mode='r', encoding='utf-8-sig') as file:
-        source_audit_payload = json.load(file)
-
     source_task_hashes = source_audit_payload.get("input", {}).get("task_files_sha256", {})
-    current_task_hashes = {task: sha256_file(tasks_path / task) for task in sorted(task_files)}
+    task_file_hashes = _snapshot_task_files(tasks_path, task_files)
+    current_task_hashes = task_file_hashes
     if source_task_hashes != current_task_hashes:
         raise ValueError("Tasks folder does not match the original assignment audit")
 
@@ -554,7 +885,8 @@ def reassign_tasks(
     if not previous_assignments_by_hash:
         raise ValueError("Source audit file does not contain any assignments")
 
-    student_rows = load_students_from_csv(input_csv_path)
+    input_csv_bytes = input_csv_path.read_bytes()
+    student_rows = load_students_from_csv(input_csv_path, content_bytes=input_csv_bytes)
     seen_student_hashes = set()
     for student_row in student_rows:
         student_hash = student_row["student_number_sha256"]
@@ -590,6 +922,8 @@ def reassign_tasks(
         source_audit_path,
         *(tasks_path / task for task in task_files),
     ]
+    if key_path is not None:
+        input_paths.append(key_path)
 
     _write_and_publish_outputs(
         output_directory,
@@ -607,6 +941,11 @@ def reassign_tasks(
         mode="reassign",
         source_audit_path=source_audit_path,
         source_audit_payload=source_audit_payload,
+        key_bytes=key_bytes,
+        input_csv_bytes=input_csv_bytes,
+        task_file_hashes=task_file_hashes,
+        source_audit_bytes=source_audit_bytes,
+        operation_name="reassignment",
     )
 
     return output_paths[0], output_paths[1], output_paths[2], all_task_counts

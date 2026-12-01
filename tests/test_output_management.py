@@ -276,9 +276,13 @@ def test_generation_failures_preserve_forced_outputs_and_clean_staging(
     students_csv, tasks_dir = write_inputs(tmp_path / "inputs")
     output_dir = tmp_path / "results"
     output_dir.mkdir()
-    for path in paths_for(output_dir, "assign"):
+    original_paths = paths_for(output_dir, "assign")
+    original_modes = {}
+    for index, path in enumerate(original_paths):
         path.write_bytes(f"old:{path.name}".encode("utf-8"))
-    original_hashes = sha256_files(paths_for(output_dir, "assign"))
+        path.chmod((0o640, 0o604, 0o600)[index])
+        original_modes[path] = stat.S_IMODE(path.stat().st_mode)
+    original_hashes = sha256_files(original_paths)
 
     target_name = {
         "html": "write_assignments_html",
@@ -294,6 +298,9 @@ def test_generation_failures_preserve_forced_outputs_and_clean_staging(
         cli_module.assign_tasks(students_csv, tasks_dir, output_dir, force=True)
 
     assert sha256_files(original_hashes) == original_hashes
+    assert {
+        path: stat.S_IMODE(path.stat().st_mode) for path in original_paths
+    } == original_modes
     assert_no_staging_directories(output_dir)
 
 
@@ -304,9 +311,13 @@ def test_forced_publication_failure_restores_all_previous_results(
     students_csv, tasks_dir = write_inputs(tmp_path / "inputs")
     output_dir = tmp_path / "results"
     output_dir.mkdir()
-    for path in paths_for(output_dir, "assign"):
+    original_paths = paths_for(output_dir, "assign")
+    original_modes = {}
+    for index, path in enumerate(original_paths):
         path.write_bytes(f"old:{path.name}".encode("utf-8"))
-    original_hashes = sha256_files(paths_for(output_dir, "assign"))
+        path.chmod((0o640, 0o604, 0o600)[index])
+        original_modes[path] = stat.S_IMODE(path.stat().st_mode)
+    original_hashes = sha256_files(original_paths)
 
     original_replace = os.replace
     publication_calls = 0
@@ -323,6 +334,9 @@ def test_forced_publication_failure_restores_all_previous_results(
         cli_module.assign_tasks(students_csv, tasks_dir, output_dir, force=True)
 
     assert sha256_files(original_hashes) == original_hashes
+    assert {
+        path: stat.S_IMODE(path.stat().st_mode) for path in original_paths
+    } == original_modes
     assert_no_staging_directories(output_dir)
 
 

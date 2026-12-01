@@ -8,9 +8,17 @@ The tests in this directory characterize the extracted core and the standalone C
 - Reassignment excludes each student's previous task and greedily selects among the currently least-used eligible tasks. The tests do not claim a globally optimal distribution when students have different eligibility sets.
 - Ordinary assignment and reassignment reject duplicate student identifiers using the existing SHA-256 identity semantics. Distinct identifiers with identical names remain valid.
 - The CSV reader accepts ragged rows: absent cells become empty values and additional cells are ignored by the student loader. It supports UTF-8/BOM and CP1252 input.
-- Task discovery excludes the known generated filenames but otherwise treats regular files as tasks. It scans only direct files; output staging directories are not included in the pool.
+- Task discovery excludes the known generated filenames but otherwise treats regular files as tasks. It scans only direct files; output staging directories are not included in the pool. Assignment and reassignment reject a selected explicit or default audit key if it would otherwise be discovered as a task.
 - HTML output escapes student values, task names, and the report title.
 - Audit verification authenticates canonicalized JSON content with HMAC-SHA256. A sidecar signature is checked when present, but a correctly signed audit without a sidecar is accepted. Audit data includes hashes of the CSV, task files, HTML, and assignment list.
+- Signature-only `verify` remains the default. Optional explicit artifact paths verify CSV, task-directory contents, HTML, and source-audit hashes after HMAC verification; omitted artifact types are identified as not checked.
+- Key sources resolve in order: explicit `--key-file`, `TASK_ASSIGNMENT_AUDIT_KEY`, then the XDG/home default key file. `XDG_CONFIG_HOME` is used only when absolute; unset, empty, or relative values select the home config path. Key-file bytes are UTF-8 with at most one final LF/CRLF removed; environment-variable encoding remains exact UTF-8 without trimming.
+- The selected key-file path is protected from output replacement, including with `--force`, and its location is resolved once alongside the signing bytes. Output path aliases are compared after path resolution. The public `get_audit_hmac_key()` continues to return only the signing bytes.
+- Existing audit key permissions are not silently changed. On Linux, users should restrict pre-existing key files to owner-only access (for example, `chmod 600`) and keep them outside the task directory.
+- `init-key` writes 256 random bits as 64 lowercase hexadecimal characters and a newline, using exclusive creation, mode `0600` files, and owner-only newly created configuration directories where supported.
+- CSV bytes used for parsing are also the bytes hashed in the audit. Reassignment verifies, parses, and hashes one source-audit byte snapshot. Task files are SHA-256 hashed in streaming chunks at operation start and checked again before publication; explicit task and HTML artifact verification also streams hashes. Observable task changes abort publication, but concurrent modification after that check remains possible.
+- Newly generated HTML, JSON audit, and signature files are private from creation (`0600` on Linux); existing historical artifact permissions are not changed.
+- Non-empty student records with empty or whitespace-only student numbers are rejected before assignment outputs are created or modified.
 - Successful assignment and reassignment exit 0; failed verification exits 2.
 
 ## CLI behavior updates (Iteration 4)
@@ -35,7 +43,9 @@ The tests in this directory characterize the extracted core and the standalone C
 - **TD-002 (resolved in Iteration 5A):** `generate_assignments` rejects negative student counts and positive counts with an empty task pool, and returns an empty list for zero students. The positive-count/empty-pool regression test runs in a subprocess with a two-second timeout to bound the original non-terminating behavior.
 - Reassignment is a greedy strategy, not a global optimizer. This is a design limitation rather than a demonstrated violation of the current strategy.
 - Assignment and reassignment validate the required audit key before creating or modifying output files. Tests cover missing and empty keys and both absent and pre-existing outputs.
-- **TD-003 (unresolved):** Audit verification authenticates the signed audit content but does not independently reopen and re-hash the original CSV, task files, or HTML during a later `verify` invocation.
+- **TD-003 (resolved in Iteration 5C):** `verify` can independently hash explicitly supplied CSV, task directory, HTML, and source-audit artifacts after authenticating the audit. Signature-only verification remains the default and does not check artifacts that were omitted.
+- Audit input consistency uses single byte snapshots for CSV and source audit, and a pre-publication task recheck. Filesystem races remain possible, especially for task changes after the final recheck; this is not a lock or transaction guarantee.
+- Audit records and reports retain student names, and hashes of student numbers are not necessarily anonymous. Keys and all examination artifacts require confidential storage.
 
 ## Deferred CLI observations (Iteration 5D)
 
@@ -51,5 +61,5 @@ The tests in this directory characterize the extracted core and the standalone C
 ## Not covered
 
 - Flask REST API and Docker behavior remain outside the test scope for this core/CLI extraction.
-- Tests do not exercise every recognized CSV header alias, every malformed quoting case, missing/corrupt audit JSON syntax, filesystem permission failures beyond recovery-directory mode, concurrent CLI runs, process termination, or power loss.
-- Audit verification validates its signature and optional sidecar; it does not independently revalidate the original artifact hashes (TD-003).
+- Tests do not exercise every recognized CSV header alias, every malformed quoting case, every unreadable-filesystem scenario, concurrent CLI runs, process termination, or power loss.
+- Artifact checks use explicitly supplied paths and do not prove examination correctness or fairness. They do not prevent all filesystem races or guarantee safe state against concurrent writers.

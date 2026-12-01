@@ -99,7 +99,7 @@ task-assigninator verify --help
 task-assigninator --version
 ```
 
-Help and version requests do not require an audit key. Assignment, reassignment, and verification require `TASK_ASSIGNMENT_AUDIT_KEY`, as described in [Required environment variable](#required-environment-variable). Successful output, including summaries and successful verification, is written to stdout; operational errors and failed verification are written to stderr. Exit codes are 0 for success/help/version, 1 for operational or domain errors, and 2 for invalid arguments or failed audit verification. Assignment and reassignment accept `--output DIRECTORY`; if omitted, generated files remain in the task directory.
+Help and version requests do not require an audit key. Assignment, reassignment, and verification use the key-source precedence and key-file configuration described in [Audit key management](#audit-key-management). Successful output, including summaries and successful verification, is written to stdout; operational errors and failed verification are written to stderr. Exit codes are 0 for success/help/version, 1 for operational or domain errors, and 2 for invalid arguments or failed signature/artifact verification. Assignment and reassignment accept `--output DIRECTORY`; if omitted, generated files remain in the task directory.
 
 The root-level `task-assigninator.py` wrapper remains available for direct execution from a source checkout without installation.
 
@@ -138,13 +138,44 @@ All files in the tasks directory are treated as tasks, except generated output a
 - `reassigned_tasks.html`
 - `reassigned_tasks_audit.json` and its `.sig` file
 
-## Required environment variable
+Keep audit key files outside the examination task directory. If the selected explicit or default key file is discovered there as a task, assignment and reassignment stop before creating outputs; key contents are never included in assignments or audit hashes.
 
-Before running assignment, reassignment, or audit verification, set the audit key. Help and version requests do not require it:
+## Audit key management
+
+The audit key is resolved once at the beginning of each assignment, reassignment, or verification operation. The source precedence is:
+
+1. A key file supplied with `--key-file FILE`.
+2. `TASK_ASSIGNMENT_AUDIT_KEY`, if set (an explicitly empty value is an error).
+3. The default local key file: `$XDG_CONFIG_HOME/task-assigninator/audit.key` when `XDG_CONFIG_HOME` is an absolute path, or `~/.config/task-assigninator/audit.key` when it is unset, empty, or relative.
+
+If an explicitly selected key file cannot be read, is not a regular file, is invalid, or is empty, the operation fails without falling back. The `--key-file` option is supported by `assign`, `reassign`, and `verify`:
+
+```sh
+task-assigninator assign --students students.csv --tasks ./tasks --key-file ~/.config/task-assigninator/audit.key
+task-assigninator reassign --students reexam_students.csv --tasks ./tasks --audit ./results/ordinary/assigned_tasks_audit.json --key-file ./audit.key
+task-assigninator verify ./results/ordinary/assigned_tasks_audit.json --key-file ./audit.key
+```
+
+Key files are UTF-8 text. The UTF-8 bytes of the text are the HMAC key; at most one final LF or CRLF line ending is removed. Environment-variable values retain their legacy behavior: their UTF-8 bytes are used exactly, without newline trimming. To migrate an existing environment key, save its exact value as UTF-8 text, adding one final newline if desired; if the value itself ends in a newline, add an additional newline so the original final newline remains part of the key.
+
+For new installations, create a random key without displaying its contents:
+
+```sh
+task-assigninator init-key
+task-assigninator init-key --key-file /secure/path/audit.key
+```
+
+`init-key` generates 256 bits of secure random data, stores it as 64 lowercase hexadecimal characters plus a newline, creates missing configuration directories with owner-only permissions where supported, and creates the file with mode `0600` on Linux. It never replaces an existing file or follows a symbolic-link target. It does not impose a new strength requirement on legacy keys. Keep secure backups of keys: losing a key prevents verification of audit logs signed with it. Keys are not automatically generated or rotated.
+
+Existing key files are not silently chmodded, so group/world-readable legacy keys remain usable but may be exposed to other local accounts. Restrict an existing key on Linux with `chmod 600 /path/to/audit.key` and keep its parent configuration directory private; review ownership and permissions before relying on the key.
+
+The existing environment-variable mechanism remains supported for API and legacy callers:
 
 ```sh
 export TASK_ASSIGNMENT_AUDIT_KEY="your-secret-key"
 ```
+
+Help and version requests do not require a key.
 
 ## CSV format
 
@@ -204,6 +235,17 @@ You can also verify a specific audit file, for example after a reassignment:
 task-assigninator verify tasks/reassigned_tasks_audit.json
 ```
 
+By default, `verify` checks the audit HMAC and its `.sig` sidecar when present; it does not check original artifacts. Supply artifact locations explicitly to verify their authenticated hashes:
+
+```sh
+task-assigninator verify ./results/ordinary/assigned_tasks_audit.json \
+  --students students.csv --tasks ./tasks --html ./results/ordinary/assigned_tasks.html
+task-assigninator verify ./results/reexam/reassigned_tasks_audit.json \
+  --source-audit ./results/ordinary/assigned_tasks_audit.json
+```
+
+Optional checks are `--students FILE`, `--tasks DIRECTORY`, `--html FILE`, and `--source-audit FILE`. Missing, modified, or unexpected task files are reported as integrity mismatches. Output identifies which artifacts were checked and which were not; omitted artifacts are never fetched using paths stored in the audit. Exit 2 means the signature or a requested artifact check did not match; exit 1 indicates an operational problem such as an unavailable explicit file or key. Successful checks establish only that the supplied bytes match authenticated audit hashes—not that the examination process was correct or fair.
+
 ### Reassign tasks for a resit
 
 Use a new CSV containing the students who need a new task, together with the audit file from the original assignment:
@@ -244,7 +286,9 @@ Reassignment writes instead:
 - `reassigned_tasks_audit.json` — audit information about the input, output, new assignments, and reference to the original audit file
 - `reassigned_tasks_audit.sig` — the signature in a separate file
 
-Existing output files are never replaced by default. If any of the three intended artifacts already exists—including only one file of a partial set—the operation fails before changing it. Pass `--force` to replace only the intended regular output files; input CSVs, task files, source audits, symlinks, directories, and unrelated files are protected. For example:
+Newly generated HTML, audit, and signature files are created with owner-only mode `0600` on Linux, including when a permissive process umask is in effect. Existing historical artifacts are not chmodded. These permissions depend on filesystem/platform support and do not provide encryption or protect against the owner or privileged users.
+
+Existing output files are never replaced by default. If any of the three intended artifacts already exists—including only one file of a partial set—the operation fails before changing it. Pass `--force` to replace only the intended regular output files; input CSVs, task files, source audits, selected audit key files, symlinks, directories, and unrelated files are protected. For example:
 
 ```sh
 task-assigninator assign students.csv ./tasks --output ./results/ordinary --force
@@ -257,15 +301,19 @@ If publication fails and rollback is incomplete, the CLI reports the absolute pa
 ## Security and traceability
 
 - Student numbers are stored as SHA-256 hashes in the audit file.
-- The audit payload is signed with HMAC-SHA256 using the key in `TASK_ASSIGNMENT_AUDIT_KEY`.
-- The `verify` command validates the signature in the JSON file and, when present, the `.sig` file.
+- Audit payloads are signed with HMAC-SHA256 using the resolved key source.
+- Audit logs and generated reports contain personal data, including student names; hashed student identifiers are not necessarily anonymous.
+- Store and back up keys securely. Do not commit keys, audit logs, reports, examination inputs, or recovery directories to public repositories.
+- CSV contents are read once and the exact byte snapshot used for parsing is hashed. Reassignment parses, verifies, and hashes the same source-audit byte snapshot. Task files and generated HTML use streaming SHA-256 hashing rather than loading whole files into memory; task contents are hashed at operation start and checked again before publishing, and observable changes abort publication. Concurrent filesystem changes after the final check cannot be completely prevented.
+- Explicit artifact verification authenticates the audit before using its hashes or metadata. Signature-only verification remains available, but does not check original input/output files.
 
 ## Common errors
 
 - `Task directory does not exist` — the tasks directory cannot be found.
 - `No task files found in directory` — the tasks directory is empty after generated files are excluded.
 - `Input CSV must contain a header and at least one student row` — the CSV has no student data.
-- `Missing audit key. Set environment variable TASK_ASSIGNMENT_AUDIT_KEY.` — the required environment variable is not set.
+- `Missing audit key` — no explicit key file, environment key, or default key file is available.
+- `Student number cannot be empty or whitespace-only` — a non-empty CSV record has no usable student number.
 
 ## Quick manual check
 
@@ -275,7 +323,7 @@ If publication fails and rollback is incomplete, the CLI reports the absolute pa
 4. Run `assign`.
 5. Run `verify`.
 
-If verification reports `OK`, the audit file has not changed since it was generated.
+Signature-only verification confirms the audit signature and optional sidecar. Use the artifact options above to check explicitly supplied input/output files against authenticated hashes.
 
 ## Web API (Flask)
 

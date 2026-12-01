@@ -18,5 +18,6 @@ def cli_module():
 
 
 @pytest.fixture(autouse=True)
-def test_audit_key(monkeypatch):
+def test_audit_key(monkeypatch, tmp_path):
     monkeypatch.setenv("TASK_ASSIGNMENT_AUDIT_KEY", "pytest-only-audit-key")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "test-xdg-config"))
