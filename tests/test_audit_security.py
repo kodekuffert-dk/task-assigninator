@@ -754,7 +754,7 @@ def test_cli_key_file_supports_assignment_reassignment_and_artifact_verification
             "assign",
             "--students",
             str(students_csv),
-            "--tasks",
+            "--assignments",
             str(tasks_dir),
             "--output",
             str(ordinary_output),
@@ -775,7 +775,7 @@ def test_cli_key_file_supports_assignment_reassignment_and_artifact_verification
             str(key_path),
             "--students",
             str(students_csv),
-            "--tasks",
+            "--assignments",
             str(tasks_dir),
             "--html",
             str(html_path),
@@ -794,7 +794,7 @@ def test_cli_key_file_supports_assignment_reassignment_and_artifact_verification
             "reassign",
             "--students",
             str(reexam_csv),
-            "--tasks",
+            "--assignments",
             str(tasks_dir),
             "--audit",
             str(audit_path),
@@ -865,7 +865,7 @@ def test_cli_missing_student_identifier_is_operational_and_preserves_outputs(
             "assign",
             "--students",
             str(invalid_csv),
-            "--tasks",
+            "--assignments",
             str(tasks_dir),
             "--output",
             str(output_dir),
@@ -890,3 +890,115 @@ def test_cli_signature_only_verification_disclaims_artifact_integrity(
     assert exit_code == 0
     assert "Audit signature verified" in captured.out
     assert "artifact integrity not checked" in captured.out
+
+
+def test_assignment_rejects_normalized_student_csv_task_alias_and_preserves_outputs(
+    cli_module, tmp_path
+):
+    _, tasks_dir = write_inputs(tmp_path / "inputs")
+    student_task = tasks_dir / "students.csv"
+    student_task.write_bytes(b"student_number;name\n201;Synthetic Student\n")
+    alias_directory = tasks_dir / "alias"
+    alias_directory.mkdir()
+    student_path_alias = alias_directory / ".." / "students.csv"
+
+    output_dir = tmp_path / "existing-results"
+    output_dir.mkdir()
+    existing_outputs = {
+        "assigned_tasks.html": b"original html",
+        "assigned_tasks_audit.json": b"original audit",
+        "assigned_tasks_audit.sig": b"original signature",
+    }
+    for filename, contents in existing_outputs.items():
+        (output_dir / filename).write_bytes(contents)
+
+    with pytest.raises(ValueError, match="student CSV.*examination tasks"):
+        cli_module.assign_tasks(
+            student_path_alias,
+            tasks_dir,
+            output_dir=output_dir,
+            force=True,
+        )
+
+    assert {
+        filename: (output_dir / filename).read_bytes()
+        for filename in existing_outputs
+    } == existing_outputs
+    assert student_task.read_bytes() == b"student_number;name\n201;Synthetic Student\n"
+
+
+def test_assignment_rejects_hardlinked_student_csv_task_alias(cli_module, tmp_path):
+    students_csv, tasks_dir = write_inputs(tmp_path / "inputs")
+    task_alias = tasks_dir / "student-data.bin"
+    try:
+        os.link(students_csv, task_alias)
+    except (NotImplementedError, OSError) as error:
+        pytest.skip(f"Hard links are unavailable: {error}")
+
+    with pytest.raises(ValueError, match="student CSV.*examination tasks"):
+        cli_module.assign_tasks(students_csv, tasks_dir)
+
+    assert not (tasks_dir / "assigned_tasks.html").exists()
+    assert students_csv.read_bytes() == task_alias.read_bytes()
+
+
+def test_reassignment_rejects_source_audit_symlink_in_task_pool_and_preserves_outputs(
+    cli_module, tmp_path
+):
+    (tmp_path / "assignment").mkdir()
+    students_csv, tasks_dir, _, _, source_audit_path, _ = make_assignment(
+        cli_module, tmp_path / "assignment"
+    )
+    task_audit_alias = tasks_dir / "source-audit-copy.json"
+    task_audit_alias.symlink_to(source_audit_path)
+    output_dir = tmp_path / "reassignment-results"
+    output_dir.mkdir()
+    existing_outputs = {
+        "reassigned_tasks.html": b"original reassignment html",
+        "reassigned_tasks_audit.json": b"original reassignment audit",
+        "reassigned_tasks_audit.sig": b"original reassignment signature",
+    }
+    for filename, contents in existing_outputs.items():
+        (output_dir / filename).write_bytes(contents)
+
+    with pytest.raises(ValueError, match="source audit.*examination tasks"):
+        cli_module.reassign_tasks(
+            students_csv,
+            tasks_dir,
+            source_audit_path,
+            output_dir=output_dir,
+            force=True,
+        )
+
+    assert {
+        filename: (output_dir / filename).read_bytes()
+        for filename in existing_outputs
+    } == existing_outputs
+    assert task_audit_alias.is_symlink()
+    assert source_audit_path.is_file()
+
+
+def test_reassignment_rejects_hardlinked_source_audit_signature_task_alias(
+    cli_module, tmp_path
+):
+    (tmp_path / "assignment").mkdir()
+    students_csv, tasks_dir, _, _, source_audit_path, source_signature_path = (
+        make_assignment(cli_module, tmp_path / "assignment")
+    )
+    task_signature_alias = tasks_dir / "source-signature-copy.bin"
+    try:
+        os.link(source_signature_path, task_signature_alias)
+    except (NotImplementedError, OSError) as error:
+        pytest.skip(f"Hard links are unavailable: {error}")
+
+    output_dir = tmp_path / "reassignment-results"
+    with pytest.raises(ValueError, match="source audit signature.*examination tasks"):
+        cli_module.reassign_tasks(
+            students_csv,
+            tasks_dir,
+            source_audit_path,
+            output_dir=output_dir,
+        )
+
+    assert not output_dir.exists()
+    assert source_signature_path.read_bytes() == task_signature_alias.read_bytes()

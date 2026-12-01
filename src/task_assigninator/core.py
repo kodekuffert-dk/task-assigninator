@@ -200,18 +200,37 @@ def get_audit_hmac_key(key_file=None):
 def _validate_key_not_in_task_pool(key_path, tasks_path, task_files):
     if key_path is None:
         return
-    for task in task_files:
-        task_path = tasks_path / task
-        try:
-            matches_key = task_path.resolve() == key_path or os.path.samefile(
-                task_path, key_path
-            )
-        except OSError:
-            matches_key = task_path.resolve() == key_path
-        if matches_key:
-            raise ValueError(
-                "Selected audit key file cannot be included among examination tasks"
-            )
+    _validate_known_inputs_not_in_task_pool(
+        tasks_path,
+        task_files,
+        [("Selected audit key file", key_path)],
+    )
+
+
+def _paths_refer_to_same_file(first_path, second_path):
+    first_path = Path(first_path)
+    second_path = Path(second_path)
+    try:
+        if first_path.resolve() == second_path.resolve():
+            return True
+    except OSError:
+        pass
+    try:
+        return os.path.samefile(first_path, second_path)
+    except OSError:
+        return False
+
+
+def _validate_known_inputs_not_in_task_pool(tasks_path, task_files, known_inputs):
+    for label, input_path in known_inputs:
+        if input_path is None or not os.path.lexists(input_path):
+            continue
+        for task in task_files:
+            task_path = tasks_path / task
+            if _paths_refer_to_same_file(task_path, input_path):
+                raise ValueError(
+                    f"{label} cannot be included among examination tasks"
+                )
 
 
 def _create_private_directories(directory):
@@ -795,6 +814,11 @@ def assign_tasks(input_filename, tasks_dir, output_dir=None, force=False, key_fi
     task_files = load_task_filenames(tasks_dir)
     tasks_path = Path(tasks_dir).resolve()
     input_csv_path = Path(input_filename).resolve()
+    _validate_known_inputs_not_in_task_pool(
+        tasks_path,
+        task_files,
+        [("student CSV file", input_csv_path)],
+    )
     input_csv_bytes = input_csv_path.read_bytes()
 
     student_rows = load_students_from_csv(input_csv_path, content_bytes=input_csv_bytes)
@@ -860,6 +884,16 @@ def reassign_tasks(
 
     key_bytes, key_path = _resolve_audit_key(key_file)
     _validate_key_not_in_task_pool(key_path, tasks_path, task_files)
+    source_audit_signature_path = source_audit_path.with_suffix(".sig")
+    known_inputs = [
+        ("student CSV file", input_csv_path),
+        ("source audit file", source_audit_path),
+    ]
+    if os.path.lexists(source_audit_signature_path):
+        known_inputs.append(
+            ("source audit signature file", source_audit_signature_path)
+        )
+    _validate_known_inputs_not_in_task_pool(tasks_path, task_files, known_inputs)
     source_audit_bytes = source_audit_path.read_bytes()
     try:
         source_audit_payload = json.loads(source_audit_bytes.decode("utf-8-sig"))
@@ -922,6 +956,8 @@ def reassign_tasks(
         source_audit_path,
         *(tasks_path / task for task in task_files),
     ]
+    if os.path.lexists(source_audit_signature_path):
+        input_paths.append(source_audit_signature_path)
     if key_path is not None:
         input_paths.append(key_path)
 

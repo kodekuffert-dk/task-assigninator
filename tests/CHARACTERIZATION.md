@@ -8,7 +8,7 @@ The tests in this directory characterize the extracted core and the standalone C
 - Reassignment excludes each student's previous task and greedily selects among the currently least-used eligible tasks. The tests do not claim a globally optimal distribution when students have different eligibility sets.
 - Ordinary assignment and reassignment reject duplicate student identifiers using the existing SHA-256 identity semantics. Distinct identifiers with identical names remain valid.
 - The CSV reader accepts ragged rows: absent cells become empty values and additional cells are ignored by the student loader. It supports UTF-8/BOM and CP1252 input.
-- Task discovery excludes the known generated filenames but otherwise treats regular files as tasks. It scans only direct files; output staging directories are not included in the pool. Assignment and reassignment reject a selected explicit or default audit key if it would otherwise be discovered as a task.
+- Task discovery excludes the known generated filenames but otherwise treats regular files as tasks. It scans only direct files; output staging directories are not included in the pool. Assignment and reassignment reject student CSVs, source audits, present source-audit signature sidecars, and selected explicit/default audit keys if they would otherwise be discovered as tasks. Collision checks cover normalized paths, symbolic links, and hard links.
 - HTML output escapes student values, task names, and the report title.
 - Audit verification authenticates canonicalized JSON content with HMAC-SHA256. A sidecar signature is checked when present, but a correctly signed audit without a sidecar is accepted. Audit data includes hashes of the CSV, task files, HTML, and assignment list.
 - Signature-only `verify` remains the default. Optional explicit artifact paths verify CSV, task-directory contents, HTML, and source-audit hashes after HMAC verification; omitted artifact types are identified as not checked.
@@ -26,6 +26,17 @@ The tests in this directory characterize the extracted core and the standalone C
 - The CLI now uses `argparse`; global and subcommand help exit 0, version reporting exits 0, and invocation without a command exits 2. Help and version do not require the audit key.
 - The preferred assignment/reassignment forms use named options, while all previously supported positional forms remain covered by regression tests.
 - Compared with the pre-Iteration 4 CLI, help no longer prints the old manual usage text or exits 1. Failed audit verification now writes its `FAILED` message to stderr rather than stdout. Operational/domain errors use stderr and exit 1; invalid arguments use stderr and exit 2.
+
+## CLI hardening (Iteration 5D)
+
+- Named options that accept one value are rejected when repeated, including when repeated values are identical and when written with `--option=value`. These parse errors exit 2 before command execution; repeated boolean flags retain standard `argparse` behavior.
+- Abbreviated options are disabled on the main parser and all subparsers. Explicit short help `-h` remains supported.
+- The assignment-directory option is `--assignments` for assignment, reassignment, and optional artifact verification; the former `--tasks` option is rejected with exit code 2. Positional assignment-directory forms remain supported, and the directory name itself is unrestricted.
+- Package version discovery is lazy: only `--version` reads installed distribution metadata or the source-checkout `pyproject.toml` fallback. Help and ordinary command dispatch do not depend on version discovery.
+- Assignment and reassignment reject the current student CSV, source audit, present source-audit `.sig` sidecar, or selected audit key when the same file is discovered in the task directory, including normalized path aliases, symlinks, and hard links. Rejection occurs before task snapshots or generated outputs.
+- The task directory should contain examination tasks only, aside from the explicitly excluded generated filenames. Other direct regular files remain eligible tasks; arbitrary files are not automatically classified or excluded.
+
+The root `tasks/` directory was renamed to `assignments/` for the preserved API/Docker default. Synthetic demonstration CSVs and copies of the three example task files live under `demo/`; the standalone CLI continues to accept any assignment directory path.
 
 ## Output management (Iteration 5B)
 
@@ -46,13 +57,6 @@ The tests in this directory characterize the extracted core and the standalone C
 - **TD-003 (resolved in Iteration 5C):** `verify` can independently hash explicitly supplied CSV, task directory, HTML, and source-audit artifacts after authenticating the audit. Signature-only verification remains the default and does not check artifacts that were omitted.
 - Audit input consistency uses single byte snapshots for CSV and source audit, and a pre-publication task recheck. Filesystem races remain possible, especially for task changes after the final recheck; this is not a lock or transaction guarantee.
 - Audit records and reports retain student names, and hashes of student numbers are not necessarily anonymous. Keys and all examination artifacts require confidential storage.
-
-## Deferred CLI observations (Iteration 5D)
-
-- Repeated named CLI options are accepted.
-- `argparse` accepts abbreviated options.
-- Package version discovery occurs eagerly when constructing the argument parser.
-- Task discovery has no extension allowlist and treats any direct regular file as a task unless its filename is one of the known generated names; arbitrary files placed in the task directory can therefore enter the pool.
 
 ## Signed legacy audit fixture
 

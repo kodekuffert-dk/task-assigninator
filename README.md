@@ -68,25 +68,60 @@ python -m pytest
 python -m pip install -r requirements-dev.txt
 ```
 
-### Installed command syntax
+## Quick Start with Demo Data
+
+After installing the CLI, run these commands from the repository root. The demo files are synthetic and are arranged as follows:
+
+```text
+demo/
+    students.csv
+    reexam_students.csv
+    assignments/
+        A.txt
+        B.txt
+        C.txt
+```
+
+Create a dedicated demo key. This explicit path avoids creating, replacing, or relying on the user's personal default audit key:
+
+```sh
+task-assigninator init-key --key-file results/demo/audit.key
+```
+
+Ordinary assignment writes to its own results directory. First verify only the signature, then explicitly verify the CSV, assignment files, and HTML report:
+
+```sh
+task-assigninator assign --students demo/students.csv --assignments demo/assignments --output results/demo/ordinary --key-file results/demo/audit.key
+task-assigninator verify results/demo/ordinary/assigned_tasks_audit.json --key-file results/demo/audit.key
+task-assigninator verify results/demo/ordinary/assigned_tasks_audit.json --students demo/students.csv --assignments demo/assignments --html results/demo/ordinary/assigned_tasks.html --key-file results/demo/audit.key
+```
+
+Reassignment uses a separate results directory and the ordinary audit as its source. Verify the reassignment artifacts and source-audit reference explicitly:
+
+```sh
+task-assigninator reassign --students demo/reexam_students.csv --assignments demo/assignments --audit results/demo/ordinary/assigned_tasks_audit.json --output results/demo/reassignment --key-file results/demo/audit.key
+task-assigninator verify results/demo/reassignment/reassigned_tasks_audit.json --students demo/reexam_students.csv --assignments demo/assignments --html results/demo/reassignment/reassigned_tasks.html --source-audit results/demo/ordinary/assigned_tasks_audit.json --key-file results/demo/audit.key
+```
+
+`init-key` refuses to replace an existing key, and assignment commands refuse to overwrite existing outputs unless `--force` is explicitly supplied. For repeated demos, reuse the existing demo key and select new, unused output directories (for example, `results/demo/ordinary-run-2` and `results/demo/reassignment-run-2`); do not rerun key initialization over an existing key or use `--force` for this walkthrough.
+
+## Installed command syntax
 
 The preferred syntax uses named options for assignment and reassignment:
 
 ```sh
-task-assigninator assign --students students.csv --tasks ./tasks
-task-assigninator reassign --students reexam_students.csv --tasks ./tasks --audit ./tasks/assigned_tasks_audit.json
-task-assigninator verify ./tasks/assigned_tasks_audit.json
-task-assigninator verify ./tasks
+task-assigninator assign --students FILE --assignments DIRECTORY [--output DIRECTORY] [--key-file FILE]
+task-assigninator reassign --students FILE --assignments DIRECTORY --audit FILE [--output DIRECTORY] [--key-file FILE]
+task-assigninator verify AUDIT [--key-file FILE]
 ```
 
 The existing positional forms remain supported:
 
 ```sh
-task-assigninator students.csv tasks
-task-assigninator assign students.csv tasks
-task-assigninator reassign reexam_students.csv tasks tasks/assigned_tasks_audit.json
-task-assigninator verify tasks
-task-assigninator verify tasks/reassigned_tasks_audit.json
+task-assigninator FILE.csv DIRECTORY [--output DIRECTORY] [--key-file FILE]
+task-assigninator assign FILE.csv DIRECTORY [--output DIRECTORY] [--key-file FILE]
+task-assigninator reassign FILE.csv DIRECTORY AUDIT.json [--output DIRECTORY] [--key-file FILE]
+task-assigninator verify DIRECTORY_OR_AUDIT.json [--key-file FILE]
 ```
 
 Use global or command-specific help, or request the installed package version. Version reporting reads installed distribution metadata; from an uninstalled source checkout it derives the version from `pyproject.toml`:
@@ -99,7 +134,9 @@ task-assigninator verify --help
 task-assigninator --version
 ```
 
-Help and version requests do not require an audit key. Assignment, reassignment, and verification use the key-source precedence and key-file configuration described in [Audit key management](#audit-key-management). Successful output, including summaries and successful verification, is written to stdout; operational errors and failed verification are written to stderr. Exit codes are 0 for success/help/version, 1 for operational or domain errors, and 2 for invalid arguments or failed signature/artifact verification. Assignment and reassignment accept `--output DIRECTORY`; if omitted, generated files remain in the task directory.
+Help and version requests do not require an audit key. Assignment, reassignment, and verification use the key-source precedence and key-file configuration described in [Audit key management](#audit-key-management). Successful output, including summaries and successful verification, is written to stdout; operational errors and failed verification are written to stderr. Exit codes are 0 for success/help/version, 1 for operational or domain errors, and 2 for invalid arguments or failed signature/artifact verification. Assignment and reassignment accept `--output DIRECTORY`; if omitted, generated files remain in the assignment directory.
+
+Single-value named options (such as `--students`, `--assignments`, `--output`, `--audit`, `--key-file`, and verification artifact options) may be supplied only once per command; repeated values are rejected with exit code 2, even if identical. Option abbreviations are disabled, while explicit short options such as `-h` remain available. Repeated boolean flags retain standard `argparse` behavior. The former `--tasks` option is rejected; positional assignment-directory arguments remain supported. Package version lookup occurs only for `--version`; installed distribution metadata is authoritative, with `pyproject.toml` used as the source-checkout fallback.
 
 The root-level `task-assigninator.py` wrapper remains available for direct execution from a source checkout without installation.
 
@@ -124,21 +161,28 @@ project/
             __main__.py
             cli.py
             core.py
-    students.csv
-    tasks/
-        task-1.md
-        task-2.md
-        task-3.md
+    assignments/
+        A.txt
+        B.txt
+        C.txt
+    demo/
+        students.csv
+        reexam_students.csv
+        assignments/
+            A.txt
+            B.txt
+            C.txt
 ```
 
-All files in the tasks directory are treated as tasks, except generated output and audit files, including:
+The included `demo/` files are synthetic examples. The CLI accepts arbitrary assignment directory names; the new `--assignments DIRECTORY` option identifies that directory for assignment, reassignment, and optional verification. Keep the assignment directory limited to examination task files, apart from the known generated output and audit files below. All other direct regular files are treated as tasks; the application does not attempt to classify arbitrary files. Assignment and reassignment reject a student CSV, source audit, present source-audit signature sidecar, or selected audit key that aliases a discovered task file through a normalized path, symbolic link, or hard link. Keep these input artifacts outside the assignment directory:
+
 - `assigned_tasks.md`
 - `assigned_tasks.html`
 - `assigned_tasks_audit.json` and its `.sig` file
 - `reassigned_tasks.html`
 - `reassigned_tasks_audit.json` and its `.sig` file
 
-Keep audit key files outside the examination task directory. If the selected explicit or default key file is discovered there as a task, assignment and reassignment stop before creating outputs; key contents are never included in assignments or audit hashes.
+If any protected input is discovered as a task, the operation stops before task snapshots or output creation; input contents are not distributed or added as task hashes. The API and Docker application default to the root `assignments/` directory. The six generated reports, audit logs, and signatures formerly present there are kept only in the local ignored `data/legacy-results/` archive and are deleted from the current tracked tree. This removal does not erase their contents from previous Git commits; Git history has not been rewritten.
 
 ## Audit key management
 
@@ -151,9 +195,9 @@ The audit key is resolved once at the beginning of each assignment, reassignment
 If an explicitly selected key file cannot be read, is not a regular file, is invalid, or is empty, the operation fails without falling back. The `--key-file` option is supported by `assign`, `reassign`, and `verify`:
 
 ```sh
-task-assigninator assign --students students.csv --tasks ./tasks --key-file ~/.config/task-assigninator/audit.key
-task-assigninator reassign --students reexam_students.csv --tasks ./tasks --audit ./results/ordinary/assigned_tasks_audit.json --key-file ./audit.key
-task-assigninator verify ./results/ordinary/assigned_tasks_audit.json --key-file ./audit.key
+task-assigninator assign --students demo/students.csv --assignments ./demo/assignments --output ./results/demo/ordinary --key-file results/demo/audit.key
+task-assigninator reassign --students demo/reexam_students.csv --assignments ./demo/assignments --audit ./results/demo/ordinary/assigned_tasks_audit.json --output ./results/demo/reassignment --key-file results/demo/audit.key
+task-assigninator verify ./results/demo/ordinary/assigned_tasks_audit.json --key-file results/demo/audit.key
 ```
 
 Key files are UTF-8 text. The UTF-8 bytes of the text are the HMAC key; at most one final LF or CRLF line ending is removed. Environment-variable values retain their legacy behavior: their UTF-8 bytes are used exactly, without newline trimming. To migrate an existing environment key, save its exact value as UTF-8 text, adding one final newline if desired; if the value itself ends in a newline, add an additional newline so the original final newline remains part of the key.
@@ -212,55 +256,56 @@ The examples below show the current installed command. The source-checkout wrapp
 ### Assign tasks
 
 ```sh
-task-assigninator assign --students students.csv --tasks ./tasks --output ./results/ordinary
+task-assigninator assign --students demo/students.csv --assignments ./demo/assignments --output ./results/demo/ordinary --key-file results/demo/audit.key
 ```
 
 For compatibility, both positional assignment forms are supported:
 
 ```sh
-task-assigninator students.csv tasks
-task-assigninator assign students.csv tasks
-task-assigninator assign students.csv tasks --output ./results/ordinary
+task-assigninator demo/students.csv demo/assignments --output ./results/demo/shorthand --key-file results/demo/audit.key
+task-assigninator assign demo/students.csv demo/assignments --output ./results/demo/positional --key-file results/demo/audit.key
 ```
 
 ### Verify an audit
 
 ```sh
-task-assigninator verify tasks
+task-assigninator verify results/demo/ordinary --key-file results/demo/audit.key
 ```
 
 You can also verify a specific audit file, for example after a reassignment:
 
 ```sh
-task-assigninator verify tasks/reassigned_tasks_audit.json
+task-assigninator verify results/demo/reassignment/reassigned_tasks_audit.json --key-file results/demo/audit.key
 ```
 
 By default, `verify` checks the audit HMAC and its `.sig` sidecar when present; it does not check original artifacts. Supply artifact locations explicitly to verify their authenticated hashes:
 
 ```sh
-task-assigninator verify ./results/ordinary/assigned_tasks_audit.json \
-  --students students.csv --tasks ./tasks --html ./results/ordinary/assigned_tasks.html
-task-assigninator verify ./results/reexam/reassigned_tasks_audit.json \
-  --source-audit ./results/ordinary/assigned_tasks_audit.json
+task-assigninator verify ./results/demo/ordinary/assigned_tasks_audit.json \
+  --students demo/students.csv --assignments ./demo/assignments --html ./results/demo/ordinary/assigned_tasks.html \
+  --key-file results/demo/audit.key
+task-assigninator verify ./results/demo/reassignment/reassigned_tasks_audit.json \
+  --students demo/reexam_students.csv --assignments ./demo/assignments --html ./results/demo/reassignment/reassigned_tasks.html \
+  --source-audit ./results/demo/ordinary/assigned_tasks_audit.json --key-file results/demo/audit.key
 ```
 
-Optional checks are `--students FILE`, `--tasks DIRECTORY`, `--html FILE`, and `--source-audit FILE`. Missing, modified, or unexpected task files are reported as integrity mismatches. Output identifies which artifacts were checked and which were not; omitted artifacts are never fetched using paths stored in the audit. Exit 2 means the signature or a requested artifact check did not match; exit 1 indicates an operational problem such as an unavailable explicit file or key. Successful checks establish only that the supplied bytes match authenticated audit hashes—not that the examination process was correct or fair.
+Optional checks are `--students FILE`, `--assignments DIRECTORY`, `--html FILE`, and `--source-audit FILE`. Missing, modified, or unexpected task files are reported as integrity mismatches. Output identifies which artifacts were checked and which were not; omitted artifacts are never fetched using paths stored in the audit. Exit 2 means the signature or a requested artifact check did not match; exit 1 indicates an operational problem such as an unavailable explicit file or key. Successful checks establish only that the supplied bytes match authenticated audit hashes—not that the examination process was correct or fair.
 
 ### Reassign tasks for a resit
 
 Use a new CSV containing the students who need a new task, together with the audit file from the original assignment:
 
 ```sh
-task-assigninator reassign --students reexam_students.csv --tasks ./tasks --audit ./tasks/assigned_tasks_audit.json
+task-assigninator reassign --students demo/reexam_students.csv --assignments ./demo/assignments --audit ./results/demo/ordinary/assigned_tasks_audit.json --output ./results/demo/reassignment --key-file results/demo/audit.key
 ```
 
 Choose a separate output directory for resit results; the original audit can be outside the task directory:
 
 ```sh
-task-assigninator reassign --students reexam_students.csv --tasks ./tasks --audit ./results/ordinary/assigned_tasks_audit.json --output ./results/reexam
+task-assigninator reassign --students demo/reexam_students.csv --assignments ./demo/assignments --audit ./results/demo/ordinary/assigned_tasks_audit.json --output ./results/demo/reassignment --key-file results/demo/audit.key
 ```
 
-The positional reassignment form remains available, including output options: `task-assigninator reassign reexam_students.csv tasks tasks/assigned_tasks_audit.json --output ./results/reexam`.
+The positional reassignment form remains available, including output options: `task-assigninator reassign demo/reexam_students.csv demo/assignments results/demo/ordinary/assigned_tasks_audit.json --output ./results/demo/reassignment --key-file results/demo/audit.key`.
 
 In this mode:
 - the task pool must be the same as for the original assignment,
@@ -291,7 +336,7 @@ Newly generated HTML, audit, and signature files are created with owner-only mod
 Existing output files are never replaced by default. If any of the three intended artifacts already exists—including only one file of a partial set—the operation fails before changing it. Pass `--force` to replace only the intended regular output files; input CSVs, task files, source audits, selected audit key files, symlinks, directories, and unrelated files are protected. For example:
 
 ```sh
-task-assigninator assign students.csv ./tasks --output ./results/ordinary --force
+task-assigninator assign demo/students.csv ./demo/assignments --output ./results/demo/ordinary --force --key-file results/demo/audit.key
 ```
 
 The HTML, audit, and signature are generated in a temporary directory on the destination filesystem before publication. The audit hashes the staged HTML under its final filename; the audit is signed before any final artifact is published. A failure during generation leaves existing outputs untouched. Publication uses per-file filesystem operations and best-effort rollback, not a multi-file atomic transaction. Concurrent processes can still race, and process termination or power loss may leave a partial output set.
@@ -317,19 +362,13 @@ If publication fails and rollback is incomplete, the CLI reports the absolute pa
 
 ## Quick manual check
 
-1. Create a small synthetic `students.csv` with two or three students.
-2. Create a `tasks/` directory with a few task files.
-3. Set `TASK_ASSIGNMENT_AUDIT_KEY`.
-4. Run `assign`.
-5. Run `verify`.
-
-Signature-only verification confirms the audit signature and optional sidecar. Use the artifact options above to check explicitly supplied input/output files against authenticated hashes.
+For an end-to-end example using synthetic inputs, a dedicated demo key, separate ordinary/reassignment output directories, and explicit verification, follow [Quick Start with Demo Data](#quick-start-with-demo-data). Signature-only verification checks the audit signature and optional sidecar; the quick start also demonstrates explicit artifact integrity checks.
 
 ## Web API (Flask)
 
 The existing Flask REST API is in `app.py` and reuses the business logic in `src/task_assigninator/core.py`.
 
-The API continues to call the core with its existing positional arguments and therefore uses the task directory as its output directory. Since overwrite protection is now the default and the API does not expose a force option, a repeated assignment or reassignment that would reuse existing output filenames returns an operational error (currently HTTP 422) until those generated files are managed outside the API. This is an intentional compatibility impact; the API does not silently bypass protection.
+The API continues to call the core with its existing positional arguments and defaults to the root `assignments/` directory. Since overwrite protection is now the default and the API does not expose a force option, a repeated assignment or reassignment that would reuse existing output filenames returns an operational error (currently HTTP 422) until those generated files are managed outside the API. This is an intentional compatibility impact; the API does not silently bypass protection.
 
 The API provides:
 - `POST /tasks` — upload tasks as a `.zip` file (replaces current task files)
@@ -395,4 +434,4 @@ docker run --rm -p 8000:8000 -e TASK_ASSIGNMENT_AUDIT_KEY="your-secret-key" task
 
 Then open `http://localhost:8000`.
 
-The app expects a `tasks/` directory in the container with task files. Download links serve files from `tasks/`, such as `assigned_tasks.html`, `assigned_tasks_audit.json`, and `assigned_tasks_audit.sig`.
+The app expects an `assignments/` directory in the container with task files. Download links serve files from `assignments/`, such as `assigned_tasks.html`, `assigned_tasks_audit.json`, and `assigned_tasks_audit.sig`. Override the directory with the `TASKS_DIR` environment variable if needed.

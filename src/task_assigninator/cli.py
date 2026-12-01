@@ -13,6 +13,25 @@ from .core import (
 )
 
 
+class _SingleUseAction(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest, None) is not None:
+            raise argparse.ArgumentError(
+                self, f"{option_string} may only be specified once"
+            )
+        setattr(namespace, self.dest, values)
+
+
+class _VersionAction(argparse.Action):
+    def __init__(self, option_strings, dest, **kwargs):
+        kwargs.setdefault("nargs", 0)
+        super().__init__(option_strings, dest, **kwargs)
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        sys.stdout.write(f"{parser.prog} {get_version()}\n")
+        parser.exit()
+
+
 def get_version():
     try:
         return importlib.metadata.version("task-assigninator")
@@ -112,12 +131,15 @@ def _build_parser():
     parser = argparse.ArgumentParser(
         prog="task-assigninator",
         description="Assign tasks to students and verify signed audit files.",
-        epilog="Legacy assignment form: task-assigninator <students.csv> <tasks>",
+        epilog=(
+            "Legacy assignment form: task-assigninator "
+            "<students.csv> <assignments>"
+        ),
+        allow_abbrev=False,
     )
     parser.add_argument(
         "--version",
-        action="version",
-        version=f"%(prog)s {get_version()}",
+        action=_VersionAction,
         help="show the installed package version and exit",
     )
     subparsers = parser.add_subparsers(dest="command", required=True, title="commands")
@@ -126,6 +148,7 @@ def _build_parser():
         "assign",
         help="assign tasks to students",
         description="Generate an ordinary task assignment and signed audit log.",
+        allow_abbrev=False,
     )
     assign_parser.add_argument(
         "students_positional",
@@ -136,25 +159,31 @@ def _build_parser():
     assign_parser.add_argument(
         "tasks_positional",
         nargs="?",
-        metavar="tasks",
-        help="task directory (legacy positional form)",
+        metavar="assignments",
+        help="assignment directory (legacy positional form)",
     )
     assign_parser.add_argument(
         "--students",
         dest="students_option",
         metavar="CSV_FILE",
+        action=_SingleUseAction,
         help="student CSV file",
     )
     assign_parser.add_argument(
-        "--tasks",
-        dest="tasks_option",
+        "--assignments",
+        dest="assignments_option",
         metavar="DIRECTORY",
-        help="directory containing task files",
+        action=_SingleUseAction,
+        help="assignment directory containing task files",
     )
     assign_parser.add_argument(
         "--output",
         metavar="DIRECTORY",
-        help="directory for generated reports and audit files (default: task directory)",
+        action=_SingleUseAction,
+        help=(
+            "directory for generated reports and audit files "
+            "(default: assignment directory)"
+        ),
     )
     assign_parser.add_argument(
         "--force",
@@ -166,6 +195,7 @@ def _build_parser():
         "reassign",
         help="generate replacement assignments",
         description="Reassign students using the original signed assignment audit.",
+        allow_abbrev=False,
     )
     reassign_parser.add_argument(
         "students_positional",
@@ -176,8 +206,8 @@ def _build_parser():
     reassign_parser.add_argument(
         "tasks_positional",
         nargs="?",
-        metavar="tasks",
-        help="task directory (legacy positional form)",
+        metavar="assignments",
+        help="assignment directory (legacy positional form)",
     )
     reassign_parser.add_argument(
         "audit_positional",
@@ -189,24 +219,31 @@ def _build_parser():
         "--students",
         dest="students_option",
         metavar="CSV_FILE",
+        action=_SingleUseAction,
         help="student CSV file for reassignment",
     )
     reassign_parser.add_argument(
-        "--tasks",
-        dest="tasks_option",
+        "--assignments",
+        dest="assignments_option",
         metavar="DIRECTORY",
-        help="directory containing task files",
+        action=_SingleUseAction,
+        help="assignment directory containing task files",
     )
     reassign_parser.add_argument(
         "--audit",
         dest="audit_option",
         metavar="JSON_FILE",
+        action=_SingleUseAction,
         help="original assignment audit JSON file",
     )
     reassign_parser.add_argument(
         "--output",
         metavar="DIRECTORY",
-        help="directory for generated reports and audit files (default: task directory)",
+        action=_SingleUseAction,
+        help=(
+            "directory for generated reports and audit files "
+            "(default: assignment directory)"
+        ),
     )
     reassign_parser.add_argument(
         "--force",
@@ -216,38 +253,59 @@ def _build_parser():
 
     verify_parser = subparsers.add_parser(
         "verify",
-        help="verify an audit file or the default audit in a task directory",
+        help="verify an audit file or the default audit in an assignment directory",
         description="Check the signature of an audit JSON file.",
+        allow_abbrev=False,
     )
     verify_parser.add_argument(
         "audit_target",
-        metavar="DIRECTORY_OR_JSON",
-        help="task directory or audit JSON file to verify",
+        metavar="ASSIGNMENTS_OR_JSON",
+        help="assignment directory or audit JSON file to verify",
     )
     for subcommand_parser in (assign_parser, reassign_parser, verify_parser):
         subcommand_parser.add_argument(
             "--key-file",
             metavar="FILE",
+            action=_SingleUseAction,
             help="audit key file (overrides the environment and default key file)",
         )
 
-    verify_parser.add_argument("--students", metavar="FILE", help="CSV file to verify")
     verify_parser.add_argument(
-        "--tasks", metavar="DIRECTORY", help="task directory to verify"
+        "--students",
+        metavar="FILE",
+        action=_SingleUseAction,
+        help="CSV file to verify",
     )
-    verify_parser.add_argument("--html", metavar="FILE", help="HTML report to verify")
     verify_parser.add_argument(
-        "--source-audit", metavar="FILE", help="source audit file to verify"
+        "--assignments",
+        dest="assignments_dir",
+        metavar="DIRECTORY",
+        action=_SingleUseAction,
+        help="assignment directory to verify",
+    )
+    verify_parser.add_argument(
+        "--html",
+        metavar="FILE",
+        action=_SingleUseAction,
+        help="HTML report to verify",
+    )
+    verify_parser.add_argument(
+        "--source-audit",
+        metavar="FILE",
+        action=_SingleUseAction,
+        help="source audit file to verify",
     )
 
     init_key_parser = subparsers.add_parser(
         "init-key",
         help="create a private audit key file",
         description="Create a new owner-only audit key without replacing an existing key.",
+        allow_abbrev=False,
     )
     init_key_parser.add_argument(
         "--key-file",
         metavar="FILE",
+        action=_SingleUseAction,
         help="path for the new key (default: local Task Assigninator configuration)",
     )
     return parser, assign_parser, reassign_parser, verify_parser
@@ -284,31 +342,39 @@ def main(argv=None):
             return 0
 
         if parsed.command == "assign":
-            students, tasks = _resolve_assignment_arguments(
+            students, assignments = _resolve_assignment_arguments(
                 assign_parser,
                 (parsed.students_positional, parsed.tasks_positional),
-                (parsed.students_option, parsed.tasks_option),
-                ("student CSV file", "task directory"),
+                (parsed.students_option, parsed.assignments_option),
+                ("student CSV file", "assignment directory"),
             )
             run_assign_mode(
-                students, tasks, parsed.output, parsed.force, parsed.key_file
+                students, assignments, parsed.output, parsed.force, parsed.key_file
             )
             return 0
 
         if parsed.command == "reassign":
-            students, tasks, audit = _resolve_assignment_arguments(
+            students, assignments, audit = _resolve_assignment_arguments(
                 reassign_parser,
                 (
                     parsed.students_positional,
                     parsed.tasks_positional,
                     parsed.audit_positional,
                 ),
-                (parsed.students_option, parsed.tasks_option, parsed.audit_option),
-                ("student CSV file", "task directory", "original audit JSON file"),
+                (
+                    parsed.students_option,
+                    parsed.assignments_option,
+                    parsed.audit_option,
+                ),
+                (
+                    "student CSV file",
+                    "assignment directory",
+                    "original audit JSON file",
+                ),
             )
             run_reassign_mode(
                 students,
-                tasks,
+                assignments,
                 audit,
                 parsed.output,
                 parsed.force,
@@ -321,7 +387,7 @@ def main(argv=None):
                 parsed.audit_target,
                 key_file=parsed.key_file,
                 students_path=parsed.students,
-                tasks_dir=parsed.tasks,
+                tasks_dir=parsed.assignments_dir,
                 html_path=parsed.html,
                 source_audit_path=parsed.source_audit,
             )

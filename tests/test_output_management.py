@@ -371,7 +371,7 @@ def test_incomplete_forced_rollback_preserves_recovery_material(
             "assign",
             "--students",
             str(students_csv),
-            "--tasks",
+            "--assignments",
             str(tasks_dir),
             "--output",
             str(output_dir),

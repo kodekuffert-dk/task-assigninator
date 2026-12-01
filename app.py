@@ -16,7 +16,7 @@ if str(SOURCE_ROOT) not in sys.path:
 
 from task_assigninator.core import assign_tasks, reassign_tasks
 
-TASKS_DIR = (APP_ROOT / os.getenv("TASKS_DIR", "tasks")).resolve()
+TASKS_DIR = (APP_ROOT / os.getenv("TASKS_DIR", "assignments")).resolve()
 ALLOWED_DOWNLOADS = {
     "assigned_tasks.html",
     "assigned_tasks_audit.json",

@@ -2,7 +2,10 @@ include README.md
 recursive-include src/task_assigninator *.py
 prune tests
 prune diffs
-prune tasks
+prune data
+prune results
+prune assignments
+prune demo
 exclude AGENTS.md Dockerfile app.py requirements.txt requirements-dev.txt task-assigninator.py
-exclude students.csv reexam_students.csv
+exclude demo/students.csv demo/reexam_students.csv
 global-exclude *.csv *.sig *.json *.html *.env

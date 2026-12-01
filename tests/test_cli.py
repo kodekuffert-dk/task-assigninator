@@ -155,4 +155,7 @@ def test_package_module_invocation_works_from_unrelated_directory(tmp_path):
     )
 
     assert result.returncode == 0
-    assert "Legacy assignment form: task-assigninator <students.csv> <tasks>" in result.stdout
+    assert (
+        "Legacy assignment form: task-assigninator <students.csv> <assignments>"
+        in result.stdout
+    )

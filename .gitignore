@@ -46,5 +46,15 @@ Thumbs.db
 /data/
 /results/
 
+# Generated assignment artifacts and local audit keys
+assigned_tasks.html
+assigned_tasks_audit.json
+assigned_tasks_audit.sig
+reassigned_tasks.html
+reassigned_tasks_audit.json
+reassigned_tasks_audit.sig
+audit.key
+.task-assigninator-*/
+
 # Iteration review packages
 /diffs/

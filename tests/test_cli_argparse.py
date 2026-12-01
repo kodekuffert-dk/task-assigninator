@@ -54,20 +54,20 @@ def write_synthetic_inputs(tmp_path):
 
 def test_subcommand_help_succeeds_without_audit_key(tmp_path):
     expected_help = {
-        "assign": ("--students", "--tasks", "--output", "--force", "--key-file"),
+        "assign": ("--students", "--assignments", "--output", "--force", "--key-file"),
         "reassign": (
             "--students",
-            "--tasks",
+            "--assignments",
             "--audit",
             "--output",
             "--force",
             "--key-file",
         ),
         "verify": (
-            "DIRECTORY_OR_JSON",
+            "ASSIGNMENTS_OR_JSON",
             "--key-file",
             "--students",
-            "--tasks",
+            "--assignments",
             "--html",
             "--source-audit",
         ),
@@ -79,6 +79,7 @@ def test_subcommand_help_succeeds_without_audit_key(tmp_path):
         assert result.returncode == 0
         assert f"usage: task-assigninator {command}" in result.stdout
         assert all(item in result.stdout for item in expected_items)
+        assert "--tasks" not in result.stdout
         assert result.stderr == ""
 
 
@@ -104,7 +105,7 @@ def test_key_file_end_to_end_cli_smoke(tmp_path):
         "assign",
         "--students",
         students_csv,
-        "--tasks",
+        "--assignments",
         tasks_dir,
         "--output",
         ordinary_output,
@@ -125,7 +126,7 @@ def test_key_file_end_to_end_cli_smoke(tmp_path):
         key_path,
         "--students",
         students_csv,
-        "--tasks",
+        "--assignments",
         tasks_dir,
         "--html",
         ordinary_html,
@@ -142,7 +143,7 @@ def test_key_file_end_to_end_cli_smoke(tmp_path):
         "reassign",
         "--students",
         reexam_csv,
-        "--tasks",
+        "--assignments",
         tasks_dir,
         "--audit",
         original_audit,
@@ -164,7 +165,7 @@ def test_key_file_end_to_end_cli_smoke(tmp_path):
         key_path,
         "--students",
         reexam_csv,
-        "--tasks",
+        "--assignments",
         tasks_dir,
         "--html",
         reassignment_html,
@@ -193,7 +194,7 @@ def test_key_output_collision_is_operational_cli_error(tmp_path):
         "assign",
         "--students",
         students_csv,
-        "--tasks",
+        "--assignments",
         tasks_dir,
         "--output",
         output_dir,
@@ -245,7 +246,7 @@ def test_unknown_command_is_an_argument_error(tmp_path):
         ("assign", "--students", "students.csv"),
         ("assign", "students.csv"),
         ("reassign",),
-        ("reassign", "--students", "students.csv", "--tasks", "tasks"),
+        ("reassign", "--students", "students.csv", "--assignments", "tasks"),
         ("reassign", "students.csv", "tasks"),
         ("verify",),
     ],
@@ -262,7 +263,7 @@ def test_missing_required_arguments_are_argument_errors(tmp_path, arguments):
     "arguments",
     [
         ("assign", "students.csv", "tasks", "extra"),
-        ("assign", "--students", "students.csv", "--tasks", "tasks", "extra"),
+        ("assign", "--students", "students.csv", "--assignments", "tasks", "extra"),
         ("reassign", "students.csv", "tasks", "audit.json", "extra"),
         ("verify", "audit.json", "extra"),
     ],
@@ -275,6 +276,55 @@ def test_invalid_extra_arguments_are_rejected(tmp_path, arguments):
     assert result.stdout == ""
 
 
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        (
+            "assign",
+            "--students",
+            "students.csv",
+            "--tasks",
+            "tasks",
+            "--output",
+            "not-created",
+        ),
+        (
+            "assign",
+            "--students=students.csv",
+            "--tasks=tasks",
+            "--output=not-created",
+        ),
+        (
+            "reassign",
+            "--students",
+            "students.csv",
+            "--tasks",
+            "tasks",
+            "--audit",
+            "original.json",
+            "--output",
+            "not-created",
+        ),
+        (
+            "reassign",
+            "--students=students.csv",
+            "--tasks=tasks",
+            "--audit=original.json",
+            "--output=not-created",
+        ),
+        ("verify", "audit.json", "--tasks", "tasks"),
+        ("verify", "audit.json", "--tasks=tasks"),
+    ],
+)
+def test_legacy_tasks_option_is_rejected_for_all_commands(tmp_path, arguments):
+    result = run_cli(tmp_path, *arguments, audit_key=None)
+
+    assert result.returncode == 2
+    assert "unrecognized arguments: --tasks" in result.stderr
+    assert result.stdout == ""
+    assert not (tmp_path / "not-created").exists()
+
+
 def test_named_option_assignment_succeeds_and_uses_stdout(tmp_path):
     students_csv, tasks_dir = write_synthetic_inputs(tmp_path)
 
@@ -283,7 +333,7 @@ def test_named_option_assignment_succeeds_and_uses_stdout(tmp_path):
         "assign",
         "--students",
         students_csv,
-        "--tasks",
+        "--assignments",
         tasks_dir,
     )
 
@@ -309,7 +359,7 @@ def test_cli_rejects_duplicate_student_identifiers_as_operational_error(tmp_path
         "assign",
         "--students",
         students_csv,
-        "--tasks",
+        "--assignments",
         tasks_dir,
     )
 
@@ -331,7 +381,7 @@ def test_named_option_reassignment_succeeds(tmp_path):
         "reassign",
         "--students",
         students_csv,
-        "--tasks",
+        "--assignments",
         tasks_dir,
         "--audit",
         tasks_dir / "assigned_tasks_audit.json",
@@ -352,7 +402,7 @@ def test_named_output_option_separates_results_and_verification(tmp_path):
         "assign",
         "--students",
         students_csv,
-        "--tasks",
+        "--assignments",
         tasks_dir,
         "--output",
         output_dir,
@@ -367,7 +417,7 @@ def test_named_output_option_separates_results_and_verification(tmp_path):
         "assign",
         "--students",
         students_csv,
-        "--tasks",
+        "--assignments",
         tasks_dir,
         "--output",
         output_dir,
@@ -413,7 +463,7 @@ def test_cli_reassignment_accepts_source_audit_outside_task_directory(tmp_path):
         "assign",
         "--students",
         students_csv,
-        "--tasks",
+        "--assignments",
         tasks_dir,
         "--output",
         original_output,
@@ -426,7 +476,7 @@ def test_cli_reassignment_accepts_source_audit_outside_task_directory(tmp_path):
         "reassign",
         "--students",
         students_csv,
-        "--tasks",
+        "--assignments",
         tasks_dir,
         "--audit",
         original_output / "assigned_tasks_audit.json",
@@ -458,7 +508,7 @@ def test_cli_reassignment_accepts_source_audit_outside_task_directory(tmp_path):
 @pytest.mark.parametrize(
     "arguments",
     [
-        ("assign", "students.csv", "tasks", "--students", "students.csv", "--tasks", "tasks"),
+        ("assign", "students.csv", "tasks", "--students", "students.csv", "--assignments", "tasks"),
         (
             "reassign",
             "students.csv",
@@ -466,12 +516,12 @@ def test_cli_reassignment_accepts_source_audit_outside_task_directory(tmp_path):
             "audit.json",
             "--students",
             "students.csv",
-            "--tasks",
+            "--assignments",
             "tasks",
             "--audit",
             "audit.json",
         ),
-        ("assign", "students.csv", "--tasks", "tasks"),
+        ("assign", "students.csv", "--assignments", "tasks"),
     ],
 )
 def test_positional_and_named_forms_cannot_be_mixed(tmp_path, arguments):
@@ -505,7 +555,7 @@ def test_operational_error_uses_stderr_and_exit_one(tmp_path):
         "assign",
         "--students",
         tmp_path / "missing.csv",
-        "--tasks",
+        "--assignments",
         tmp_path / "missing-tasks",
     )
 
@@ -528,7 +578,9 @@ def test_main_accepts_an_explicit_argument_list(tmp_path, monkeypatch, capsys):
     students_csv, tasks_dir = write_synthetic_inputs(tmp_path)
     monkeypatch.setenv("TASK_ASSIGNMENT_AUDIT_KEY", TEST_AUDIT_KEY)
 
-    result = main(["assign", "--students", str(students_csv), "--tasks", str(tasks_dir)])
+    result = main(
+        ["assign", "--students", str(students_csv), "--assignments", str(tasks_dir)]
+    )
 
     assert result == 0
     assert "Assigned tasks to students:" in capsys.readouterr().out
@@ -544,3 +596,269 @@ def test_package_module_help_and_source_wrapper_work_without_audit_key(tmp_path)
     assert wrapper_result.returncode == 0
     assert "usage: task-assigninator" in wrapper_result.stdout
     assert wrapper_result.stderr == ""
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        (
+            "assign",
+            "--students",
+            "students.csv",
+            "--students",
+            "students.csv",
+            "--assignments",
+            "tasks",
+            "--output",
+            "not-created",
+        ),
+        (
+            "assign",
+            "--students=students.csv",
+            "--students=students.csv",
+            "--assignments=tasks",
+            "--output=not-created",
+        ),
+        (
+            "assign",
+            "--students",
+            "students.csv",
+            "--assignments",
+            "tasks",
+            "--assignments",
+            "tasks",
+            "--output",
+            "not-created",
+        ),
+        (
+            "assign",
+            "--students",
+            "students.csv",
+            "--assignments",
+            "tasks",
+            "--output=not-created",
+            "--output=not-created",
+        ),
+        (
+            "assign",
+            "--students",
+            "students.csv",
+            "--assignments",
+            "tasks",
+            "--output",
+            "not-created",
+            "--key-file",
+            "key",
+            "--key-file",
+            "key",
+        ),
+        (
+            "reassign",
+            "--students",
+            "students.csv",
+            "--assignments",
+            "tasks",
+            "--audit",
+            "original.json",
+            "--audit",
+            "original.json",
+            "--output",
+            "not-created",
+        ),
+        (
+            "reassign",
+            "--students=students.csv",
+            "--assignments=tasks",
+            "--audit=original.json",
+            "--audit=original.json",
+            "--output=not-created",
+        ),
+        (
+            "reassign",
+            "--students",
+            "students.csv",
+            "--assignments",
+            "tasks",
+            "--assignments",
+            "tasks",
+            "--audit",
+            "original.json",
+            "--output",
+            "not-created",
+        ),
+        (
+            "verify",
+            "audit.json",
+            "--students",
+            "students.csv",
+            "--students",
+            "students.csv",
+        ),
+        (
+            "verify",
+            "audit.json",
+            "--assignments=tasks",
+            "--assignments=tasks",
+        ),
+        (
+            "verify",
+            "audit.json",
+            "--html",
+            "report.html",
+            "--html",
+            "report.html",
+        ),
+        (
+            "verify",
+            "audit.json",
+            "--source-audit=source.json",
+            "--source-audit=source.json",
+        ),
+        (
+            "verify",
+            "audit.json",
+            "--key-file",
+            "key",
+            "--key-file",
+            "key",
+        ),
+        (
+            "init-key",
+            "--key-file",
+            "not-created.key",
+            "--key-file",
+            "not-created.key",
+        ),
+    ],
+)
+def test_repeated_single_value_options_are_rejected_before_execution(
+    tmp_path, arguments
+):
+    result = run_cli(tmp_path, *arguments)
+
+    assert result.returncode == 2
+    assert "may only be specified once" in result.stderr
+    assert result.stdout == ""
+    assert not (tmp_path / "not-created").exists()
+    assert not (tmp_path / "not-created.key").exists()
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ("--vers",),
+        ("assign", "--stud", "students.csv", "--assignments", "tasks"),
+        ("assign", "--students", "students.csv", "--ass", "tasks"),
+        (
+            "reassign",
+            "--students",
+            "students.csv",
+            "--ass",
+            "tasks",
+            "--audit",
+            "original.json",
+        ),
+        ("verify", "audit.json", "--ass", "tasks"),
+        (
+            "reassign",
+            "--students",
+            "students.csv",
+            "--assignments",
+            "tasks",
+            "--aud",
+            "original.json",
+        ),
+        ("verify", "audit.json", "--stu", "students.csv"),
+        ("init-key", "--key", "audit.key"),
+    ],
+)
+def test_abbreviated_options_are_rejected_for_all_commands(tmp_path, arguments):
+    result = run_cli(tmp_path, *arguments)
+
+    assert result.returncode == 2
+    assert result.stdout == ""
+    if arguments == ("--vers",):
+        assert "required: command" in result.stderr
+    else:
+        assert "unrecognized arguments" in result.stderr
+
+
+@pytest.mark.parametrize("arguments", [("-h",), ("assign", "-h"), ("reassign", "-h"), ("verify", "-h"), ("init-key", "-h")])
+def test_explicit_short_help_option_remains_supported(tmp_path, arguments):
+    result = run_cli(tmp_path, *arguments, audit_key=None)
+
+    assert result.returncode == 0
+    assert "usage: task-assigninator" in result.stdout
+    assert result.stderr == ""
+
+
+def test_help_and_normal_command_do_not_discover_package_version(
+    monkeypatch, capsys
+):
+    from task_assigninator import cli
+
+    def unavailable_version():
+        raise RuntimeError("version discovery should not run")
+
+    monkeypatch.setattr(cli, "get_version", unavailable_version)
+    with pytest.raises(SystemExit) as help_result:
+        cli.main(["--help"])
+    assert help_result.value.code == 0
+    assert "usage: task-assigninator" in capsys.readouterr().out
+
+    with pytest.raises(SystemExit) as subcommand_help_result:
+        cli.main(["assign", "--help"])
+    assert subcommand_help_result.value.code == 0
+    assert "usage: task-assigninator assign" in capsys.readouterr().out
+
+    invoked = []
+    monkeypatch.setattr(cli, "run_assign_mode", lambda *args: invoked.append(args))
+    assert cli.main(
+        ["assign", "--students", "students.csv", "--assignments", "tasks"]
+    ) == 0
+    assert invoked == [("students.csv", "tasks", None, False, None)]
+
+
+def test_version_discovery_runs_only_for_explicit_version_request(
+    monkeypatch, capsys
+):
+    from task_assigninator import cli
+
+    calls = []
+    monkeypatch.setattr(cli, "get_version", lambda: calls.append(True) or "test-version")
+
+    with pytest.raises(SystemExit) as version_result:
+        cli.main(["--version"])
+
+    assert version_result.value.code == 0
+    assert capsys.readouterr().out == "task-assigninator test-version\n"
+    assert calls == [True]
+
+
+def test_student_csv_in_task_pool_is_operational_cli_error(tmp_path):
+    tasks_dir = tmp_path / "tasks"
+    tasks_dir.mkdir()
+    for task_name in ("one.md", "two.md"):
+        (tasks_dir / task_name).write_text(f"Synthetic {task_name}\n", encoding="utf-8")
+    students_csv = tasks_dir / "students.csv"
+    students_csv.write_text(
+        "student_number;name\n31;Synthetic One\n32;Synthetic Two\n",
+        encoding="utf-8",
+    )
+    output_dir = tmp_path / "results"
+
+    result = run_cli(
+        tmp_path,
+        "assign",
+        "--students",
+        students_csv,
+        "--assignments",
+        tasks_dir,
+        "--output",
+        output_dir,
+    )
+
+    assert result.returncode == 1
+    assert "student CSV file cannot be included among examination tasks" in result.stderr
+    assert result.stdout == ""
+    assert not output_dir.exists()
