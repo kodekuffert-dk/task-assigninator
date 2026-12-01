@@ -87,7 +87,7 @@ def test_version_succeeds_from_source_checkout_without_audit_key(tmp_path):
     result = run_cli(tmp_path, "--version", audit_key=None)
 
     assert result.returncode == 0
-    assert result.stdout == "task-assigninator 0.1.0\n"
+    assert result.stdout == "task-assigninator 1.0.0\n"
     assert result.stderr == ""
 
 
@@ -220,7 +220,7 @@ def test_source_version_fallback_reads_project_metadata():
         "version",
         side_effect=cli.importlib.metadata.PackageNotFoundError,
     ):
-        assert cli.get_version() == "0.1.0"
+        assert cli.get_version() == "1.0.0"
 
 
 def test_invocation_without_arguments_prints_usage_and_exits_two(tmp_path):

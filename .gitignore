@@ -54,6 +54,7 @@ reassigned_tasks.html
 reassigned_tasks_audit.json
 reassigned_tasks_audit.sig
 audit.key
+*.key
 .task-assigninator-*/
 
 # Iteration review packages

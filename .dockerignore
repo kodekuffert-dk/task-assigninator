@@ -31,6 +31,8 @@ reassigned_tasks.html
 reassigned_tasks_audit.json
 reassigned_tasks_audit.sig
 audit.key
+*.key
+**/*.key
 .task-assigninator-*
 **/.task-assigninator-*/
 **/assigned_tasks.html
