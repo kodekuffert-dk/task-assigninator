@@ -52,7 +52,7 @@ def test_generate_assignments_with_positive_count_and_no_tasks_fails_within_time
     environment = os.environ.copy()
     environment["PYTHONPATH"] = str(SOURCE_ROOT)
     script = (
-        "from task_assigninator.core import generate_assignments\n"
+        "from assignment_inator.core import generate_assignments\n"
         "try:\n"
         "    generate_assignments(1, [])\n"
         "except ValueError as error:\n"

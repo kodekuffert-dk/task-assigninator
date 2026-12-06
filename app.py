@@ -14,7 +14,7 @@ SOURCE_ROOT = APP_ROOT / "src"
 if str(SOURCE_ROOT) not in sys.path:
     sys.path.insert(0, str(SOURCE_ROOT))
 
-from task_assigninator.core import assign_tasks, reassign_tasks
+from assignment_inator.core import assign_tasks, reassign_tasks
 
 TASKS_DIR = (APP_ROOT / os.getenv("TASKS_DIR", "assignments")).resolve()
 ALLOWED_DOWNLOADS = {

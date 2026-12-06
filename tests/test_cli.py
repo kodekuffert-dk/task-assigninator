@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 
-CLI_PATH = Path(__file__).resolve().parents[1] / "task-assigninator.py"
+CLI_PATH = Path(__file__).resolve().parents[1] / "assignment-inator.py"
 SOURCE_ROOT = Path(__file__).resolve().parents[1] / "src"
 TEST_AUDIT_KEY = "pytest-only-audit-key"
 
@@ -37,7 +37,7 @@ def test_global_help_prints_usage_and_exits_zero_without_audit_key(tmp_path):
     result = run_cli(tmp_path, "--help", audit_key=None)
 
     assert result.returncode == 0
-    assert "usage: task-assigninator" in result.stdout
+    assert "usage: assignment-inator" in result.stdout
     assert "assign" in result.stdout
     assert result.stderr == ""
 
@@ -101,8 +101,8 @@ def test_core_import_does_not_execute_cli_or_import_rest_dependencies(tmp_path):
             sys.executable,
             "-S",
             "-c",
-            "import sys; import task_assigninator.core; "
-            "assert 'task_assigninator.cli' not in sys.modules; "
+            "import sys; import assignment_inator.core; "
+            "assert 'assignment_inator.cli' not in sys.modules; "
             "assert 'flask' not in sys.modules; "
             "assert 'gunicorn' not in sys.modules",
         ],
@@ -126,7 +126,7 @@ def test_core_and_cli_import_without_rest_dependencies(tmp_path):
             sys.executable,
             "-S",
             "-c",
-            "import sys; import task_assigninator.core; import task_assigninator.cli; "
+            "import sys; import assignment_inator.core; import assignment_inator.cli; "
             "assert 'flask' not in sys.modules; "
             "assert 'gunicorn' not in sys.modules",
         ],
@@ -145,7 +145,7 @@ def test_package_module_invocation_works_from_unrelated_directory(tmp_path):
     environment = os.environ.copy()
     environment["PYTHONPATH"] = str(SOURCE_ROOT)
     result = subprocess.run(
-        [sys.executable, "-S", "-m", "task_assigninator", "--help"],
+        [sys.executable, "-S", "-m", "assignment_inator", "--help"],
         cwd=tmp_path,
         env=environment,
         capture_output=True,
@@ -156,6 +156,6 @@ def test_package_module_invocation_works_from_unrelated_directory(tmp_path):
 
     assert result.returncode == 0
     assert (
-        "Legacy assignment form: task-assigninator <students.csv> <assignments>"
+        "Legacy assignment form: assignment-inator <students.csv> <assignments>"
         in result.stdout
     )

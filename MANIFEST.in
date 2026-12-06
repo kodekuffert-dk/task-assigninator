@@ -1,12 +1,13 @@
 include LICENSE README.md
-recursive-include src/task_assigninator *.py
+recursive-include src/assignment_inator *.py
 prune tests
 prune .github
 prune diffs
+prune review
 prune data
 prune results
 prune assignments
 prune demo
-exclude AGENTS.md Dockerfile app.py requirements.txt requirements-dev.txt task-assigninator.py
+exclude AGENTS.md Dockerfile app.py requirements.txt requirements-dev.txt assignment-inator.py
 exclude demo/students.csv demo/reexam_students.csv
 global-exclude *.csv *.key *.sig *.json *.html *.env

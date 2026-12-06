@@ -726,7 +726,7 @@ def test_new_confidential_artifacts_are_owner_only_under_permissive_umask(
 
 
 def test_cli_init_key_never_displays_key_material(cli_module, capsys, tmp_path):
-    from task_assigninator import cli
+    from assignment_inator import cli
 
     key_path = tmp_path / "created.key"
     exit_code = cli.main(["init-key", "--key-file", str(key_path)])
@@ -742,7 +742,7 @@ def test_cli_init_key_never_displays_key_material(cli_module, capsys, tmp_path):
 def test_cli_key_file_supports_assignment_reassignment_and_artifact_verification(
     cli_module, capsys, monkeypatch, tmp_path
 ):
-    from task_assigninator import cli
+    from assignment_inator import cli
 
     key_path = tmp_path / "audit.key"
     key_path.write_text("explicit-test-key\n", encoding="utf-8")
@@ -811,7 +811,7 @@ def test_cli_key_file_supports_assignment_reassignment_and_artifact_verification
 def test_cli_artifact_mismatch_exits_two_and_missing_file_exits_one(
     cli_module, capsys, tmp_path
 ):
-    from task_assigninator import cli
+    from assignment_inator import cli
 
     students_csv, _, _, html_path, audit_path, _ = make_assignment(cli_module, tmp_path)
     html_path.write_bytes(html_path.read_bytes() + b"modified")
@@ -835,7 +835,7 @@ def test_cli_artifact_mismatch_exits_two_and_missing_file_exits_one(
 def test_cli_explicit_missing_key_is_operational_error_without_fallback(
     cli_module, capsys, monkeypatch, tmp_path
 ):
-    from task_assigninator import cli
+    from assignment_inator import cli
 
     _, _, _, _, audit_path, _ = make_assignment(cli_module, tmp_path)
     missing_key = tmp_path / "missing.key"
@@ -850,7 +850,7 @@ def test_cli_explicit_missing_key_is_operational_error_without_fallback(
 def test_cli_missing_student_identifier_is_operational_and_preserves_outputs(
     cli_module, capsys, tmp_path
 ):
-    from task_assigninator import cli
+    from assignment_inator import cli
 
     _, tasks_dir = write_inputs(tmp_path / "inputs")
     invalid_csv = tmp_path / "invalid.csv"
@@ -882,7 +882,7 @@ def test_cli_missing_student_identifier_is_operational_and_preserves_outputs(
 def test_cli_signature_only_verification_disclaims_artifact_integrity(
     cli_module, capsys, tmp_path
 ):
-    from task_assigninator import cli
+    from assignment_inator import cli
 
     _, _, _, _, audit_path, _ = make_assignment(cli_module, tmp_path)
     exit_code = cli.main(["verify", str(audit_path)])

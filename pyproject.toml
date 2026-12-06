@@ -3,7 +3,7 @@ requires = ["setuptools>=77.0.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "task-assigninator"
+name = "assignment-inator"
 version = "1.0.0"
 description = "Randomized and auditable task assignment"
 readme = "README.md"
@@ -19,14 +19,14 @@ Repository = "https://github.com/kodekuffert-dk/task-assigninator"
 dev = ["pytest"]
 
 [project.scripts]
-task-assigninator = "task_assigninator.cli:main"
+assignment-inator = "assignment_inator.cli:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["task_assigninator*"]
+include = ["assignment_inator*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

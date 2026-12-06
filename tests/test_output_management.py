@@ -343,7 +343,7 @@ def test_forced_publication_failure_restores_all_previous_results(
 def test_incomplete_forced_rollback_preserves_recovery_material(
     cli_module, monkeypatch, tmp_path, capsys
 ):
-    from task_assigninator import cli
+    from assignment_inator import cli
 
     students_csv, tasks_dir = write_inputs(tmp_path / "inputs")
     output_dir = tmp_path / "results"

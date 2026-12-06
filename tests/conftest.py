@@ -12,7 +12,7 @@ if str(SOURCE_ROOT) not in sys.path:
 
 @pytest.fixture(scope="session")
 def cli_module():
-    from task_assigninator import core
+    from assignment_inator import core
 
     return core
 

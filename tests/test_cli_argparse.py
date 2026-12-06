@@ -8,7 +8,7 @@ import pytest
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-CLI_PATH = PROJECT_ROOT / "task-assigninator.py"
+CLI_PATH = PROJECT_ROOT / "assignment-inator.py"
 SOURCE_ROOT = PROJECT_ROOT / "src"
 TEST_AUDIT_KEY = "pytest-only-audit-key"
 
@@ -24,7 +24,7 @@ def run_cli(tmp_path, *arguments, audit_key=TEST_AUDIT_KEY, module=False):
     command = [sys.executable]
     if module:
         environment["PYTHONPATH"] = str(SOURCE_ROOT)
-        command.extend(("-S", "-m", "task_assigninator"))
+        command.extend(("-S", "-m", "assignment_inator"))
     else:
         command.append(str(CLI_PATH))
     command.extend(str(argument) for argument in arguments)
@@ -77,7 +77,7 @@ def test_subcommand_help_succeeds_without_audit_key(tmp_path):
         result = run_cli(tmp_path, command, "--help", audit_key=None)
 
         assert result.returncode == 0
-        assert f"usage: task-assigninator {command}" in result.stdout
+        assert f"usage: assignment-inator {command}" in result.stdout
         assert all(item in result.stdout for item in expected_items)
         assert "--tasks" not in result.stdout
         assert result.stderr == ""
@@ -87,7 +87,7 @@ def test_version_succeeds_from_source_checkout_without_audit_key(tmp_path):
     result = run_cli(tmp_path, "--version", audit_key=None)
 
     assert result.returncode == 0
-    assert result.stdout == "task-assigninator 1.0.0\n"
+    assert result.stdout == "assignment-inator 1.0.0\n"
     assert result.stderr == ""
 
 
@@ -213,7 +213,7 @@ def test_key_output_collision_is_operational_cli_error(tmp_path):
 
 
 def test_source_version_fallback_reads_project_metadata():
-    from task_assigninator import cli
+    from assignment_inator import cli
 
     with patch.object(
         cli.importlib.metadata,
@@ -227,7 +227,7 @@ def test_invocation_without_arguments_prints_usage_and_exits_two(tmp_path):
     result = run_cli(tmp_path, audit_key=None)
 
     assert result.returncode == 2
-    assert "usage: task-assigninator" in result.stderr
+    assert "usage: assignment-inator" in result.stderr
     assert result.stdout == ""
 
 
@@ -573,7 +573,7 @@ def test_missing_audit_file_is_an_operational_error(tmp_path):
 
 
 def test_main_accepts_an_explicit_argument_list(tmp_path, monkeypatch, capsys):
-    from task_assigninator.cli import main
+    from assignment_inator.cli import main
 
     students_csv, tasks_dir = write_synthetic_inputs(tmp_path)
     monkeypatch.setenv("TASK_ASSIGNMENT_AUDIT_KEY", TEST_AUDIT_KEY)
@@ -591,10 +591,10 @@ def test_package_module_help_and_source_wrapper_work_without_audit_key(tmp_path)
     wrapper_result = run_cli(tmp_path, "--help", audit_key=None)
 
     assert module_result.returncode == 0
-    assert "usage: task-assigninator" in module_result.stdout
+    assert "usage: assignment-inator" in module_result.stdout
     assert module_result.stderr == ""
     assert wrapper_result.returncode == 0
-    assert "usage: task-assigninator" in wrapper_result.stdout
+    assert "usage: assignment-inator" in wrapper_result.stdout
     assert wrapper_result.stderr == ""
 
 
@@ -788,14 +788,14 @@ def test_explicit_short_help_option_remains_supported(tmp_path, arguments):
     result = run_cli(tmp_path, *arguments, audit_key=None)
 
     assert result.returncode == 0
-    assert "usage: task-assigninator" in result.stdout
+    assert "usage: assignment-inator" in result.stdout
     assert result.stderr == ""
 
 
 def test_help_and_normal_command_do_not_discover_package_version(
     monkeypatch, capsys
 ):
-    from task_assigninator import cli
+    from assignment_inator import cli
 
     def unavailable_version():
         raise RuntimeError("version discovery should not run")
@@ -804,12 +804,12 @@ def test_help_and_normal_command_do_not_discover_package_version(
     with pytest.raises(SystemExit) as help_result:
         cli.main(["--help"])
     assert help_result.value.code == 0
-    assert "usage: task-assigninator" in capsys.readouterr().out
+    assert "usage: assignment-inator" in capsys.readouterr().out
 
     with pytest.raises(SystemExit) as subcommand_help_result:
         cli.main(["assign", "--help"])
     assert subcommand_help_result.value.code == 0
-    assert "usage: task-assigninator assign" in capsys.readouterr().out
+    assert "usage: assignment-inator assign" in capsys.readouterr().out
 
     invoked = []
     monkeypatch.setattr(cli, "run_assign_mode", lambda *args: invoked.append(args))
@@ -822,7 +822,7 @@ def test_help_and_normal_command_do_not_discover_package_version(
 def test_version_discovery_runs_only_for_explicit_version_request(
     monkeypatch, capsys
 ):
-    from task_assigninator import cli
+    from assignment_inator import cli
 
     calls = []
     monkeypatch.setattr(cli, "get_version", lambda: calls.append(True) or "test-version")
@@ -831,7 +831,7 @@ def test_version_discovery_runs_only_for_explicit_version_request(
         cli.main(["--version"])
 
     assert version_result.value.code == 0
-    assert capsys.readouterr().out == "task-assigninator test-version\n"
+    assert capsys.readouterr().out == "assignment-inator test-version\n"
     assert calls == [True]
 
 

@@ -1,11 +1,14 @@
 # Changelog
 
-All notable changes to Task Assigninator will be documented here. This changelog does not treat intermediate development iterations as published releases.
+All notable changes to Assignment-Inator will be documented here. This changelog does not treat intermediate development iterations as published releases.
 
 ## [Unreleased]
 
 ### Changed
 
+- Renamed the product, Python distribution and import package, installed command, module invocation, and source-checkout wrapper to Assignment-Inator (`assignment-inator` / `assignment_inator`).
+- **Breaking change:** removed the `task-assigninator` command, `task_assigninator` import package, and `task-assigninator.py` wrapper without compatibility aliases; existing installations require the documented manual uninstall/install migration.
+- Preserved the existing audit-key environment variable and default key path, audit formats, signatures, and verification of historical audit logs.
 - Aligned project instructions and review-artifact exclusions with Smedje Development Practices 0.1.0.
 - Restricted default pytest discovery to `tests/` and added a product backlog for deferred improvement candidates.
 

@@ -41,11 +41,10 @@ jobs:
         run: |
           python - <<'PY'
           from email.parser import BytesParser
-          from pathlib import PurePosixPath
+          from configparser import ConfigParser
+          from pathlib import Path, PurePosixPath
           import tarfile
           import zipfile
-
-          from pathlib import Path
 
           dist = Path("dist")
           wheels = list(dist.glob("*.whl"))
@@ -54,7 +53,7 @@ jobs:
           assert len(sdists) == 1, sdists
           forbidden_parts = {
               "tests", "demo", "assignments", "data", "results", "diffs",
-              ".github", "app.py", "Dockerfile", "audit.key",
+              "review", ".git", ".junie", ".github", "app.py", "Dockerfile", "audit.key",
           }
           forbidden_suffixes = {".csv", ".key", ".sig", ".json", ".html", ".env"}
 
@@ -70,17 +69,26 @@ jobs:
               metadata_paths = [name for name in wheel_names if name.endswith(".dist-info/METADATA")]
               assert len(metadata_paths) == 1, metadata_paths
               metadata = BytesParser().parsebytes(wheel.read(metadata_paths[0]))
+              assert metadata["Name"] == "assignment-inator", metadata["Name"]
               assert metadata["Version"] == "1.0.0", metadata["Version"]
               assert metadata["License-Expression"] == "MIT", metadata["License-Expression"]
               requirements = metadata.get_all("Requires-Dist", [])
               assert all('extra == "dev"' in requirement for requirement in requirements), requirements
               assert not any("flask" in requirement.lower() or "gunicorn" in requirement.lower() for requirement in requirements)
               assert any(name.endswith(".dist-info/licenses/LICENSE") for name in wheel_names)
+              assert not any("task_assigninator" in name for name in wheel_names)
+              entry_point_paths = [name for name in wheel_names if name.endswith(".dist-info/entry_points.txt")]
+              assert len(entry_point_paths) == 1, entry_point_paths
+              entry_points = ConfigParser()
+              entry_points.read_string(wheel.read(entry_point_paths[0]).decode("utf-8"))
+              assert dict(entry_points["console_scripts"]) == {
+                  "assignment-inator": "assignment_inator.cli:main"
+              }
               assert {
-                  "task_assigninator/__init__.py",
-                  "task_assigninator/__main__.py",
-                  "task_assigninator/cli.py",
-                  "task_assigninator/core.py",
+                  "assignment_inator/__init__.py",
+                  "assignment_inator/__main__.py",
+                  "assignment_inator/cli.py",
+                  "assignment_inator/core.py",
               } <= set(wheel_names)
               print("Wheel members:")
               print("\n".join(sorted(wheel_names)))
@@ -88,16 +96,19 @@ jobs:
           with tarfile.open(sdists[0], "r:gz") as sdist:
               sdist_names = [member.name for member in sdist.getmembers() if member.isfile()]
               check_names(sdist_names)
+              assert not any("task_assigninator" in name for name in sdist_names)
+              assert not any(name.endswith("/assignment-inator.py") for name in sdist_names)
               root = PurePosixPath(sdist_names[0]).parts[0]
               required = {
                   f"{root}/LICENSE",
                   f"{root}/README.md",
                   f"{root}/pyproject.toml",
-                  f"{root}/src/task_assigninator/core.py",
+                  f"{root}/src/assignment_inator/core.py",
               }
               assert required <= set(sdist_names), required - set(sdist_names)
               pkg_info = next(name for name in sdist_names if name == f"{root}/PKG-INFO")
               metadata = BytesParser().parsebytes(sdist.extractfile(pkg_info).read())
+              assert metadata["Name"] == "assignment-inator", metadata["Name"]
               assert metadata["Version"] == "1.0.0", metadata["Version"]
               assert metadata["License-Expression"] == "MIT", metadata["License-Expression"]
               print(f"Inspected {len(sdist_names)} source distribution files:")
@@ -127,12 +138,12 @@ jobs:
                   timeout=30,
               )
 
-          with tempfile.TemporaryDirectory(prefix="task-assigninator-ci-") as temporary:
+          with tempfile.TemporaryDirectory(prefix="assignment-inator-ci-") as temporary:
               work = Path(temporary)
               environment = work / "venv"
               venv.EnvBuilder(with_pip=True).create(environment)
               python = environment / "bin" / "python"
-              command = environment / "bin" / "task-assigninator"
+              command = environment / "bin" / "assignment-inator"
               run(
                   [python, "-m", "pip", "install", "--no-deps", "--no-index", wheel],
                   cwd=work,
@@ -142,10 +153,29 @@ jobs:
               env.pop("PYTHONPATH", None)
               env.pop("TASK_ASSIGNMENT_AUDIT_KEY", None)
               env["XDG_CONFIG_HOME"] = str(work / "config")
+              assert command.is_file(), command
+              assert not (environment / "bin" / "task-assigninator").exists()
+              run(
+                  [
+                      python,
+                      "-c",
+                      "import importlib.util; "
+                      "assert importlib.util.find_spec('assignment_inator'); "
+                      "assert importlib.util.find_spec('task_assigninator') is None",
+                  ],
+                  cwd=work,
+                  env=env,
+              )
               version = run([command, "--version"], cwd=work, env=env)
-              assert version.stdout.strip() == "task-assigninator 1.0.0", version.stdout
-              module_version = run([python, "-m", "task_assigninator", "--version"], cwd=work, env=env)
+              assert version.stdout.strip() == "assignment-inator 1.0.0", version.stdout
+              module_version = run([python, "-m", "assignment_inator", "--version"], cwd=work, env=env)
               assert module_version.stdout == version.stdout
+              source_wrapper = run(
+                  [sys.executable, Path.cwd() / "assignment-inator.py", "--version"],
+                  cwd=work,
+                  env=env,
+              )
+              assert source_wrapper.stdout == version.stdout
 
               students = work / "students.csv"
               students.write_text(
@@ -173,5 +203,5 @@ jobs:
                   env=env,
               )
               assert verified.stdout.startswith("OK:"), verified.stdout
-          print("Installed console script and module version plus synthetic assign/verify smoke test passed.")
+          print("Renamed installed entry point, module, source wrapper, old-name absence, and synthetic assign/verify smoke checks passed.")
           PY

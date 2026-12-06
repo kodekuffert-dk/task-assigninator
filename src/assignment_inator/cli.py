@@ -34,7 +34,7 @@ class _VersionAction(argparse.Action):
 
 def get_version():
     try:
-        return importlib.metadata.version("task-assigninator")
+        return importlib.metadata.version("assignment-inator")
     except importlib.metadata.PackageNotFoundError:
         project_file = Path(__file__).resolve().parents[2] / "pyproject.toml"
         with project_file.open("rb") as file:
@@ -129,10 +129,10 @@ def run_verify_mode(
 
 def _build_parser():
     parser = argparse.ArgumentParser(
-        prog="task-assigninator",
+        prog="assignment-inator",
         description="Assign tasks to students and verify signed audit files.",
         epilog=(
-            "Legacy assignment form: task-assigninator "
+            "Legacy assignment form: assignment-inator "
             "<students.csv> <assignments>"
         ),
         allow_abbrev=False,
@@ -306,7 +306,7 @@ def _build_parser():
         "--key-file",
         metavar="FILE",
         action=_SingleUseAction,
-        help="path for the new key (default: local Task Assigninator configuration)",
+        help="path for the new key (default: local audit-key configuration)",
     )
     return parser, assign_parser, reassign_parser, verify_parser
 
@@ -330,7 +330,7 @@ def main(argv=None):
     parser, assign_parser, reassign_parser, verify_parser = _build_parser()
     arguments = list(sys.argv[1:] if argv is None else argv)
 
-    # Preserve the original shorthand: task-assigninator students.csv tasks.
+    # Preserve the original shorthand: assignment-inator students.csv tasks.
     if arguments and arguments[0].lower().endswith('.csv'):
         arguments.insert(0, "assign")
 
