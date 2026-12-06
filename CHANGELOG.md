@@ -2,6 +2,13 @@
 
 All notable changes to Task Assigninator will be documented here. This changelog does not treat intermediate development iterations as published releases.
 
+## [Unreleased]
+
+### Changed
+
+- Aligned project instructions and review-artifact exclusions with Smedje Development Practices 0.1.0.
+- Restricted default pytest discovery to `tests/` and added a product backlog for deferred improvement candidates.
+
 ## [1.0.0] - 2026-12-01
 
 First stable release of Task Assigninator as a standalone, installable Python CLI application.

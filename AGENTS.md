@@ -4,7 +4,7 @@
 - Use PyCharm and Junie as the development environment.
 - Use `argparse` for the CLI.
 - Use `pytest` for automated testing.
-- Use `pyproject.toml` for future packaging configuration.
+- Treat `pyproject.toml` as the authoritative packaging and project configuration.
 - Support installation through `pipx`.
 - Treat Linux Mint as the primary target platform.
 - Keep business logic independent of its interfaces.
@@ -15,54 +15,28 @@
 - Do not introduce unrelated changes.
 - Use English for source code, comments, and technical documentation.
 
-## Iteration Review Workflow
+## Shared development practices
 
-### Before implementation
+The authoritative common development and review practices for Smedje projects are maintained in [Smedje Development Practices](https://codeberg.org/smedje/development-practices). This project adopts the approved documentation version **0.1.0 (unreleased)** at commit `8fbdf8813620f4268da7379f9aea33dcac2aa26d` (repository URL: `https://codeberg.org/smedje/development-practices`). The shared guide, not this file, is the source of common practices.
 
-- Identify and record the Git commit that represents the iteration baseline.
-- Inspect the working tree for unrelated changes before editing.
-- Do not overwrite or incorporate unrelated developer changes.
+The applicable approved reference must be available to the implementation assistant before work begins. If it cannot be accessed or its approved version cannot be established, report that limitation to the product owner; do not invent, infer, or assume its requirements. The sibling checkout at `../../development-practices` is a local convenience only, not a runtime or build dependency.
 
-### After implementation
+## Product-specific constraints
 
-- Run all relevant tests and validation commands.
-- Run `git diff --check`.
-- Generate a structured completion report.
-- Create a self-contained review package.
-- Do not commit or push changes unless explicitly instructed.
-- Stop and await review.
+- Task Assigninator is a Python 3.12+ command-line application for local, single-operator randomized examination assignment. `src/task_assigninator/cli.py` owns the `argparse` interface; `src/task_assigninator/core.py` contains CLI-independent assignment, reassignment, audit, and artifact logic; `task-assigninator.py` is the source-checkout compatibility wrapper.
+- Preserve existing CLI command/argument behavior, assignment and reassignment semantics, audit formats, and backward compatibility with historical audit logs. The preferred assignment option is `--assignments`; existing supported positional forms are also covered by regression tests.
+- Keep business logic independent of interfaces. Do not add dependencies or abstractions without a concrete need.
+- The standalone CLI is the supported local workflow. The Flask REST API in `app.py` and its Docker configuration are experimental and are not part of the CLI production-readiness assessment. Do not imply that the API is ready for network or production exposure.
+- Treat student records, assignment files, reports, audit logs, recovery material, and audit keys as confidential. Do not put real examination data, keys, or credentials in Git, logs, or review artifacts. Tests and documented demo inputs use synthetic data.
+- The product README is the operational reference for installation, CLI usage, security/privacy boundaries, audit verification, recovery, and experimental API limitations. Keep technical documentation in English; user-facing language changes require an explicit product decision.
+- `pyproject.toml` is authoritative for package metadata and dependencies. Preserve pipx installation and the Linux Mint target. The development suite is run with `python3.12 -m pytest -ra` from the repository root; relevant CLI help/version smoke checks are `python3 task-assigninator.py --help` and `python3 task-assigninator.py --version`.
 
-### Review package location
+## Iteration and review handoff
 
-- Create each iteration's first review package at `diffs/iteration-N-review.zip`.
-- For subsequent review rounds in the same iteration, use `diffs/iteration-N-review-r2.zip`, incrementing the revision number as needed.
-- Never overwrite a previous review package.
-
-### Review package contents
-
-Each package must contain:
-
-- `review.md`: structured implementation report covering objectives, changes, validation results, deviations, technical debt, known issues, and limitations.
-- `git-status.txt`: actual Git working tree status.
-- `git-diff.patch`: complete iteration diff relative to the recorded baseline, including relevant newly created files.
-- `git-diff-stat.txt`: summary of the iteration changes.
-- `test-results.txt`: actual test and validation command output, including exit codes.
-- `project-tree.txt`: relevant project directory structure.
-- `files/`: complete copies of relevant changed and newly created files, preserving repository-relative paths.
-
-Record the baseline commit SHA in `review.md`. Include staged and unstaged changes and relevant untracked files; do not rely solely on a plain `git diff`, which omits untracked files. Record renamed and deleted files explicitly.
-
-### Privacy and security
-
-Do not include real student records, actual examination assignments or results, confidential audit logs, audit keys, credentials, tokens, secrets, environment files, IDE configuration, virtual environments, generated caches, or previous review packages in any package artifact, including patches, reports, test output, and copied files. Synthetic test fixtures and example data may be included when relevant.
-
-If necessary review material must be omitted for privacy or security, document the omission without disclosing its contents.
-
-### Review package validation
-
-Before reporting completion:
-
-- Verify that the ZIP archive opens and all required review artifacts are present.
-- Verify that the patch covers the relevant iteration changes.
-- Verify that excluded files and sensitive information are absent from every artifact.
-- Report the repository-relative path of the generated ZIP file.
+- Follow the shared guide's iteration levels, scope/acceptance, testing, review, and owner-acceptance practices without duplicating them here. Keep this file limited to product-specific constraints and handoff details.
+- Before implementation, identify the iteration baseline and inspect for unrelated changes. Do not overwrite or incorporate unrelated developer work; raise scope changes for product-owner approval.
+- Place review packages under the root `/review/` directory, using `review/iteration-N-review.zip` for the first package and `review/iteration-N-review-r2.zip` for a later revision. Never overwrite an earlier package. Keep temporary staging outside repository test-discovery paths and do not leave unpacked source or test snapshots in `review/`.
+- Prepare a self-contained ZIP with a structured report, actual Git status and diff relative to the recorded baseline, diff summary, actual test/validation output, a relevant project tree, and complete relevant changed files. Record baseline and implementation state; include relevant iteration requirements and evidence. Record renames/deletions and include staged, unstaged, and relevant untracked changes.
+- Exclude real examination data, confidential audit logs, audit keys, credentials, tokens, secrets, environment files, IDE configuration, virtual environments, caches, build artifacts, and previous review packages. Document necessary omissions without disclosing their contents.
+- Run relevant tests and validation, including `git diff --check`; verify the archive opens, required artifacts are present, its patch reflects actual changes, and exclusions are respected. Report the repository-relative archive path.
+- Do not commit or push unless explicitly authorized. Hand off for independent review and stop; only the product owner can accept the iteration.

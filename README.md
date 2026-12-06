@@ -276,7 +276,7 @@ python -m pip install build
 python -m build --wheel --sdist
 ```
 
-GitHub Actions is configured to run tests, inspect both distribution contents, install the wheel in a clean environment, and smoke-test the installed CLI on Python 3.12 and 3.13 for pushes and pull requests to `main`. Local validation does not constitute a GitHub Actions run; the first hosted result requires a push or pull request. See `AGENTS.md` for the iteration and independent review-package workflow.
+GitHub Actions is configured to run tests, inspect both distribution contents, install the wheel in a clean environment, and smoke-test the installed CLI on Python 3.12 and 3.13 for pushes and pull requests to `main`. Local validation does not constitute a GitHub Actions run; the first hosted result requires a push or pull request. Shared development and review practices are maintained in [Smedje Development Practices](https://codeberg.org/smedje/development-practices); product-specific constraints and the approved reference revision are recorded in [AGENTS.md](AGENTS.md). Keep unpacked review-package snapshots out of the active repository and test-discovery paths.
 
 ## Experimental REST API and Docker
 

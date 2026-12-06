@@ -21,6 +21,7 @@ __pycache__
 data/
 results/
 diffs/
+/review/
 demo/
 students.csv
 reexam_students.csv

@@ -57,5 +57,6 @@ audit.key
 *.key
 .task-assigninator-*/
 
-# Iteration review packages
+# Iteration review packages and legacy diffs
+/review/
 /diffs/
