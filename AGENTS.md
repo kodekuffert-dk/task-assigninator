@@ -23,6 +23,7 @@ The applicable approved reference must be available to the implementation assist
 
 ## Product-specific constraints
 
+- The authoritative product repository is `https://codeberg.org/smedje/assignment-inator`; the original `https://github.com/kodekuffert-dk/task-assigninator` repository is retained as a historical migration reference, not an active remote.
 - Assignment-Inator is a Python 3.12+ command-line application for local, single-operator randomized examination assignment. `src/assignment_inator/cli.py` owns the `argparse` interface; `src/assignment_inator/core.py` contains CLI-independent assignment, reassignment, audit, and artifact logic; `assignment-inator.py` is the source-checkout script entry point.
 - Preserve existing CLI command/argument behavior, assignment and reassignment semantics, audit formats, and backward compatibility with historical audit logs. The preferred assignment option is `--assignments`; existing supported positional forms are also covered by regression tests.
 - Keep business logic independent of interfaces. Do not add dependencies or abstractions without a concrete need.
