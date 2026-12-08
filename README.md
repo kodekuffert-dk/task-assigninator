@@ -24,7 +24,7 @@ Open a new shell after `pipx ensurepath` if the command is not yet available.
 
 ### Install the CLI
 
-This iteration prepares a hosting migration from Codeberg to `https://github.com/smedje-online/assignment-inator`; the cutover is not complete, and Codeberg remains the current host until the product owner completes it. Once the cutover is complete, clone the development branch over HTTPS and install its checkout:
+The authoritative repository is [smedje-online/assignment-inator](https://github.com/smedje-online/assignment-inator). To clone the development branch over HTTPS and install its checkout:
 
 ```sh
 git clone https://github.com/smedje-online/assignment-inator.git
@@ -32,19 +32,19 @@ cd assignment-inator
 pipx install .
 ```
 
-For SSH cloning after cutover, use `git@github.com:smedje-online/assignment-inator.git`. After cutover, to install the target `main` branch directly without first cloning it:
+For SSH cloning, use `git@github.com:smedje-online/assignment-inator.git`. To install directly from `main` without cloning:
 
 ```sh
 pipx install "git+https://github.com/smedje-online/assignment-inator.git@main"
 ```
 
-The `main` branch is development code, not a published renamed release. The version remains `1.0.0` until a later release is explicitly approved. The historical `v1.0.0` tag identifies the original `task-assigninator` release and does not contain the renamed `assignment-inator` distribution; do not install it as that product. After cutover and after A6 authorizes and publishes a renamed release, install its GitHub source tag with:
+The `main` branch is development code, not a published renamed release. The version remains `1.0.0` until a later release is explicitly approved. The historical `v1.0.0` tag identifies the original `task-assigninator` release and does not contain the renamed `assignment-inator` distribution; do not install it as that product. After A6 authorizes and publishes a renamed release, install its GitHub source tag with:
 
 ```sh
 pipx install "git+https://github.com/smedje-online/assignment-inator.git@vX.Y.Z"
 ```
 
-The migration is from Codeberg, which remains the current host until cutover. The original [GitHub repository](https://github.com/kodekuffert-dk/task-assigninator) is retained as a historical migration reference, not as the migration destination. No PyPI publication is part of this iteration.
+The project was previously hosted on Codeberg. The original [GitHub URL](https://github.com/kodekuffert-dk/task-assigninator) redirects to the current repository. No PyPI publication is part of this iteration.
 
 ### Update, uninstall, and version
 
@@ -54,7 +54,7 @@ pipx uninstall assignment-inator
 assignment-inator --version
 ```
 
-For an installation pinned to a Git tag, select a newer approved tag when one has been published and reinstall that tag with `pipx install --force "git+https://github.com/smedje-online/assignment-inator.git@vX.Y.Z"` after cutover. The version is defined only in `pyproject.toml`; installed metadata is authoritative, and an uninstalled source checkout reads the same value from that file.
+For an installation pinned to a Git tag, select a newer approved tag when one has been published and reinstall that tag with `pipx install --force "git+https://github.com/smedje-online/assignment-inator.git@vX.Y.Z"`. The version is defined only in `pyproject.toml`; installed metadata is authoritative, and an uninstalled source checkout reads the same value from that file.
 
 ### Migrate an existing pipx installation
 
@@ -298,7 +298,7 @@ python -m pip install build
 python -m build --wheel --sdist
 ```
 
-The `.github/workflows/ci.yml` workflow is prepared to run the regression suite, inspect wheel and source-distribution contents and metadata, install the wheel in a clean environment, and smoke-test the installed CLI on Python 3.12 and 3.13 for pushes and pull requests targeting `main`. Hosted GitHub Actions verification is pending the hosting cutover; local validation does not constitute a hosted workflow run. Shared development and review practices are maintained in [Smedje Development Practices](https://github.com/smedje-online/development-practices); product-specific constraints and the approved reference revision are recorded in [AGENTS.md](AGENTS.md). Keep unpacked review-package snapshots out of the active repository and test-discovery paths.
+The `.github/workflows/ci.yml` workflow runs the regression suite, inspect wheel and source-distribution contents and metadata, install the wheel in a clean environment, and smoke-test the installed CLI on Python 3.12 and 3.13 for pushes and pull requests targeting `main`. Shared development and review practices are maintained in [Smedje Development Practices](https://github.com/smedje-online/development-practices); product-specific constraints and the approved reference revision are recorded in [AGENTS.md](AGENTS.md). Keep unpacked review-package snapshots out of the active repository and test-discovery paths.
 
 ## Experimental REST API and Docker
 
