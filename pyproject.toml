@@ -13,7 +13,7 @@ license-files = ["LICENSE"]
 dependencies = []
 
 [project.urls]
-Repository = "https://github.com/kodekuffert-dk/task-assigninator"
+Repository = "https://github.com/smedje-online/assignment-inator"
 
 [project.optional-dependencies]
 dev = ["pytest"]

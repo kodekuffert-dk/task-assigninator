@@ -11,6 +11,11 @@ All notable changes to Assignment-Inator will be documented here. This changelog
 - Preserved the existing audit-key environment variable and default key path, audit formats, signatures, and verification of historical audit logs.
 - Aligned project instructions and review-artifact exclusions with Smedje Development Practices 0.1.0.
 - Restricted default pytest discovery to `tests/` and added a product backlog for deferred improvement candidates.
+- Migrated the authoritative repository and active installation references from GitHub to Codeberg while retaining the original GitHub repository as historical provenance.
+- Replaced the GitHub Actions workflow with a Woodpecker CI configuration for Python 3.12 and 3.13; hosted Codeberg CI execution remains pending onboarding and verification.
+- Updated development and published-release installation guidance to distinguish the unreleased `main` branch from future approved version tags.
+- Prepared a hosting migration from Codeberg to `https://github.com/smedje-online/assignment-inator`; Codeberg remains the active host until the product owner completes the cutover.
+- Restored GitHub Actions CI for pushes and pull requests targeting `main`, retaining the existing regression, build, distribution-inspection, clean-install, and synthetic CLI checks with read-only permissions and full-SHA action pins. Hosted GitHub Actions verification is pending the hosting cutover.
 
 ## [1.0.0] - 2026-12-01
 
